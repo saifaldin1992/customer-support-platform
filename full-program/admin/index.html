@@ -14,7 +14,7 @@ input,select{padding:8px;border:1px solid #d1d5db;border-radius:8px;width:100%;m
 <div class="layout">
 <aside><b>Platform Admin</b><p>إدارة المستأجرين والصلاحيات والتدقيق</p></aside>
 <main>
-<h1>Tenants</h1>
+<h1>Tenants</h1><div id="tenantList"></div>
 <div class="card"><b>platform_tenant</b><div>Scope: platform, store_id: NULL, owns platform-support records</div></div>
 <div class="card"><b>store_tenant — Example Store</b><div>Scope: store, Delegated Access for merchants only</div></div>
 <h2>Create Tenant (Owner only)</h2>
@@ -26,12 +26,20 @@ input,select{padding:8px;border:1px solid #d1d5db;border-radius:8px;width:100%;m
 </main>
 </div>
 <script>
-document.getElementById('createBtn').addEventListener('click',()=>{
-  const slug=document.getElementById('slug').value.trim(),name=document.getElementById('tname').value.trim();
+async function adminHeaders(){ const t=localStorage.getItem('jwt')||''; return { 'Content-Type':'application/json', ...(t?{'Authorization':'Bearer '+t}:{}) }; }
+async function loadTenants(){
+  try{ const r=await fetch('/api/admin/tenants',{headers:await adminHeaders()}); const d=await r.json(); if(!r.ok) throw new Error(d.error||'LOAD_FAILED');
+    document.getElementById('tenantList').innerHTML=(d.tenants||[]).map(t=>`<div class="card"><b>${t.slug}</b> — ${t.name} (${t.type})</div>`).join('') || '<div class="card">No tenants yet.</div>';
+  }catch(e){ document.getElementById('tenantList').innerHTML='<div class="card">Error: '+String(e.message)+' - login as platform owner first (JWT).</div>'; }
+}
+document.getElementById('createBtn').addEventListener('click',async()=>{
+  const slug=document.getElementById('slug').value.trim(),name=document.getElementById('tname').value.trim(),type=document.getElementById('ttype').value;
   if(!slug||!name){document.getElementById('res').textContent='Slug + name required';return;}
-  // Production: POST /api/admin/tenants with owner auth, INSERT INTO tenants, audit.
-  document.getElementById('res').textContent='Demo: tenant "'+slug+'" validated. Connect Admin API in production (owner only).';
+  try{ const r=await fetch('/api/admin/tenants',{method:'POST',headers:await adminHeaders(),body:JSON.stringify({slug,name,type})}); const d=await r.json(); if(!r.ok) throw new Error(d.error||'CREATE_FAILED');
+    document.getElementById('res').textContent='Tenant created: '+d.tenant.slug; loadTenants();
+  }catch(e){ document.getElementById('res').textContent='Error: '+String(e.message); }
 });
+loadTenants();
 </script>
 </body>
 </html>

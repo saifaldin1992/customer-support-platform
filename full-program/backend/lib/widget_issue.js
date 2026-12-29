@@ -1,4 +1,4 @@
-// Widget token issuance: staff-only. Creates conversation if conversationId not given.
+// Widget token issuance v2 - staff-only. Creates conversation if conversationId not given.
 import { signWidgetToken } from './auth.js';
 export async function issueWidgetToken(pool, ctx, input, widgetSecret) {
   if (!['owner','admin','agent'].includes(ctx.role)) throw new Error('FORBIDDEN_ISSUE_WIDGET_TOKEN');

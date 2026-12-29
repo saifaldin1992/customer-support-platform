@@ -1,4 +1,4 @@
-// Membership: DB (tenant_members) is source of truth. JWT role is only a hint, never trusted alone.
+// Membership v2 - DB (tenant_members) is source of truth. JWT role is only a hint.
 // Fail-closed: DB error -> deny. No membership -> deny.
 export async function getMembership(pool, tenantId, userId) {
   const q = await pool.query('SELECT role FROM tenant_members WHERE tenant_id = $1 AND user_id = $2', [tenantId, userId]);

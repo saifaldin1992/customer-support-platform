@@ -20,7 +20,8 @@
 <button class="bubble" id="bubble">💬</button>
 <div class="panel hidden" id="panel">
   <div class="head">دردشة المتجر — Store Chat</div>
-  <div class="note">Widget uses scoped token per store. Customer cannot set tenant / role. Arabic RTL default.</div>
+  <div class="note">Widget uses scoped token per store (X-Widget-Token). Customer cannot set tenant / role. Arabic RTL default.</div>
+  <script>window.__WIDGET_API_BASE__=""; window.__WIDGET_TOKEN__=""; window.__WIDGET_CONVERSATION_ID__="";</script>
   <div class="msgs" id="msgs"><div class="msg">أهلا بك! كيف أستطيع مساعدتك؟</div></div>
   <div class="foot"><input id="input" placeholder="اكتب رسالتك..."><button id="send">Send</button></div>
 </div>
@@ -33,9 +34,20 @@ document.getElementById('send').addEventListener('click',()=>{
   const d=document.createElement('div');d.className='msg me';d.textContent=v;
   document.getElementById('msgs').appendChild(d);
   inp.value='';
-  // In production: POST to Widget API with widget token (see widget_api.ts)
-  // Customer message is validated server-side: body<=5000, locale ar/en, token expiry.
-  setTimeout(()=>{const r=document.createElement('div');r.className='msg';r.textContent='تم استلام رسالتك، سيرد عليك موظف قريبا.';document.getElementById('msgs').appendChild(r);},600);
+  // Real Widget POST: token binds tenant+conversation, customer cannot set tenant/role.
+  // Widget token is injected by the store page: window.__WIDGET_TOKEN__ (server-issued, HMAC, expiring).
+  // API base: window.__WIDGET_API_BASE__ or same-origin.
+  (async ()=>{
+    try{
+      const api = window.__WIDGET_API_BASE__ || '';
+      const token = window.__WIDGET_TOKEN__ || localStorage.getItem('widgetToken') || '';
+      if(!token){ const r=document.createElement('div'); r.className='msg'; r.textContent='الودجت غير مهيأ: لا يوجد Widget Token. اطلب من المتجر إصدار رمز صالح.'; document.getElementById('msgs').appendChild(r); return; }
+      const res = await fetch(api + '/api/widget/messages', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Widget-Token': token, 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ conversationId: window.__WIDGET_CONVERSATION_ID__ || '', body: v }) });
+      const data = await res.json();
+      if(!res.ok) throw new Error(data.error || 'WIDGET_SEND_FAILED');
+      const r=document.createElement('div'); r.className='msg'; r.textContent='تم استلام رسالتك (seq '+data.sequenceNumber+')، سيرد عليك موظف قريبا.'; document.getElementById('msgs').appendChild(r);
+    }catch(e){ const r=document.createElement('div'); r.className='msg'; r.textContent='خطأ في الإرسال: '+String(e.message); document.getElementById('msgs').appendChild(r); }
+  })();
 });
 </script>
 </body>
