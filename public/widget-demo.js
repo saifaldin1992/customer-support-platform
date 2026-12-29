@@ -1,0 +1,3 @@
+// Demo only: a real store gets the token from its own server. Open as /widget-demo#token=...
+const token = new URLSearchParams(location.hash.slice(1)).get('token');
+if (token) window.SupportChat.open({ token, expanded: true }); else document.querySelector('p').textContent = 'افتح هذه الصفحة برمز محادثة: ‎/widget-demo#token=...';

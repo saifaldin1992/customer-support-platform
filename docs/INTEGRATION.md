@@ -1,0 +1,84 @@
+# Connecting a platform
+
+Your server talks to the service with `INTEGRATION_KEY`. Your screens never see that key: they get short-lived tokens.
+Use your own ids everywhere (`ref`), the service keeps the mapping. URL-encode them in paths.
+
+## 1. Tell it who your stores and people are
+
+```http
+PUT /api/integration/tenants/main            {"name":"My Platform","type":"platform"}
+PUT /api/integration/tenants/store-42        {"name":"Rose Store"}
+PUT /api/integration/tenants/store-42/members/user-7   {"name":"Ali","role":"owner"}
+DELETE /api/integration/tenants/store-42/members/user-7
+```
+
+All with the header `x-integration-key`. Calls can be repeated safely. Roles: `owner`, `admin`, `agent`, `viewer`.
+One person can be a member of several stores. Suspending a store (`"status":"suspended"`) closes its customer chats
+and team rooms and keeps its line to the platform open. A removed member loses access on the next request.
+
+## 2. Open the inbox for a signed-in person
+
+```http
+POST /api/integration/staff-sessions   {"tenantRef":"store-42","userRef":"user-7"}   ->  {"token":"...","expiresInSec":3600}
+```
+
+Send the browser to `https://SERVICE/#token=TOKEN`, or build your own screens on the staff API with `Authorization: Bearer TOKEN`.
+
+## 3. Open a chat for a customer
+
+```http
+POST /api/integration/customer-sessions
+{"tenantRef":"store-42","customerRef":"customer-9","customerName":"Sara","contextRef":"order-1042"}
+```
+
+The answer holds a token for that one conversation. Asking again for the same customer and context returns the same conversation while it is open.
+Decide who the customer is on your server, from their account or their private order link, before asking.
+
+```html
+<script src="https://SERVICE/widget.js"></script>
+<script>SupportChat.open({ token: TOKEN, getToken: () => fetch('/my-chat-token').then((r) => r.text()) })</script>
+```
+
+## 4. Hear about new messages
+
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `conversation.created`, `conversation.updated`, `conversation.late`, `message.created`.
+
+```json
+{"id":"...","type":"message.created","tenantRef":"store-42","assignedToRef":"user-7","participantRefs":[],
+ "data":{"conversationId":"...","kind":"customer","senderSide":"customer","sequenceNumber":3,"visibility":"public"}}
+```
+
+The text of a message is never in an event. Check `x-support-signature`: HMAC-SHA256 (hex) of `x-support-timestamp + "." + body`
+with `WEBHOOK_SECRET`, and refuse old timestamps. An event may arrive twice: keep its `id`. Failed deliveries are tried ten times, further and further apart.
+
+## Next to your platform, or inside it
+
+- **Next to it**: run the service on its own with its own database. Works with a platform in any language.
+- **Inside a Node platform**: tables live in their own Postgres schema (`support`), so they can share your database.
+
+```js
+import express from 'express';
+import pg from 'pg';
+import { createApp, loadConfig, startWorker } from 'customer-support-platform';
+const config = loadConfig();
+const pool = new pg.Pool({ connectionString: config.databaseUrl });
+express().use('/support', createApp(pool, config)).listen(3000);
+startWorker(pool, config);
+```
+
+The database login that runs the migrations needs the right to create roles once (`CREATEROLE`); the service then works as the role `support_app`.
+If the service connects with a different login, grant it that role: `GRANT support_app TO your_login`.
+
+## Staff API
+
+| | |
+|---|---|
+| `GET /api/me`, `GET /api/members` | who am I, who is in my store |
+| `GET /api/conversations?kind=&status=&assigned=me&q=&cursor=` | inbox, newest first |
+| `POST /api/conversations` | `{"kind":"support","topic":"account"}` or `{"kind":"team","title":"...","participantIds":[...]}` |
+| `PATCH /api/conversations/:id` | `status`, `assignedTo`, `escalated` |
+| `PUT` or `DELETE /api/conversations/:id/participants/:userId` | who is in a room |
+| `GET /api/conversations/:id/messages?after=&before=` | messages by number |
+| `POST /api/messages` | `{"conversationId","body","note"}` with an `idempotency-key` header: a retry with the same key is one message |
+| `POST /api/conversations/:id/read` | `{"seq":12}` |
+| `/api/tickets`, `/api/knowledge`, `/api/admin/tenants` | tickets, articles, stores (platform owner) |
