@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>خدمة الزبون</title><meta name="theme-color" content="#1f2937"><link rel="icon" href="./theme/icon-192.png">
+<link rel="stylesheet" href="./theme/fonts.css"><link rel="stylesheet" href="./theme/theme.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<p id="gate" class="page hidden" role="status"></p>
+<div id="app" class="app hidden">
+  <aside class="rail" id="rail"></aside>
+  <section class="one">
+    <header class="top">
+      <div class="ln"><a class="round" id="home" href="./" aria-label="رجوع إلى الرسائل"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#back"/></svg></a><div><b id="tenant"></b><span id="meName"></span></div></div>
+      <div class="hd"><h1 id="title"></h1><button type="button" id="addBtn" class="round add hidden"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#plus"/></svg></button></div>
+      <label class="find hidden" id="find"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#search"/></svg><input id="q" type="search" placeholder="ابحث برقم الشكوى أو الاسم أو الطلب" aria-label="بحث"></label>
+    </header>
+    <nav class="tabs three" id="tabs" aria-label="خدمة الزبون"></nav>
+    <div class="scroll" id="body"></div>
+  </section>
+</div>
+<dialog id="dialog"><div class="page" id="dialogBody"></div></dialog>
+<script type="module" src="./service.js"></script>
+</body>
+</html>

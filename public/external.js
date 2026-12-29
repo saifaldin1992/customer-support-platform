@@ -1,8 +1,9 @@
 // The external section. By hand: pick a customer, pick a text, and their app opens on this device.
 // Automatic, when the store has connected a number: read and answer here, and the service sends.
-import { $, el, icon, button, switchBox, notice, clock, dayName, moment, say, sure, paintBar, initial } from './ui.js';
+import { $, el, icon, button, switchBox, notice, clock, dayName, moment, say, sure, paintBar, initial, rail } from './ui.js';
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.get('token')) { sessionStorage.setItem('staffToken', fragment.get('token')); history.replaceState(null, '', location.pathname + location.search); }
+const settingsNext = fragment.get('settings'); if (settingsNext) history.replaceState(null, '', location.pathname + location.search);
 if (fragment.get('contact')) { sessionStorage.setItem('openNextContact', fragment.get('contact')); history.replaceState(null, '', location.pathname + location.search); }
 const base = new URL('.', location.href).href;
 let auto = null, timer; // the automatic side's settings, when the store uses it
@@ -14,7 +15,7 @@ async function api(path, { method = 'GET', body, key } = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'FAILED'), { status: res.status });
   return data;
 }
-const words = { INVALID_ADDRESS: 'الرقم أو اسم الحساب غير صحيح.', INVALID_NAME: 'اكتب اسم الزبون.', BLANK_LEFT: 'أكمل الفراغ الباقي في النص أولاً.', EMPTY_BODY: 'اكتب الرسالة أولاً.', FORBIDDEN: 'هذه الخطوة لصاحب المتجر أو مديره.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط.',
+const words = { ALREADY_RATED: 'قُيّم هذا الطلب من قبل، فلا حاجة لطلب التقييم.', EMPTY_TITLE: 'اكتب عنوان الشكوى.', INVALID_ADDRESS: 'الرقم أو اسم الحساب غير صحيح.', INVALID_NAME: 'اكتب اسم الزبون.', BLANK_LEFT: 'أكمل الفراغ الباقي في النص أولاً.', EMPTY_BODY: 'اكتب الرسالة أولاً.', FORBIDDEN: 'هذه الخطوة لصاحب المتجر أو مديره.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط.',
   UNKNOWN_VARIABLE: 'في النص فراغ لا نعرفه. استعمل الفراغات الظاهرة فقط.', INVALID_READY_TEXT: 'اكتب عنواناً ونصاً لا يزيد عن 1000 حرف.', BOTH_KNOWN_TO_PLATFORM: 'البطاقتان لحسابين مختلفين في المنصة، فلا تُدمجان.', NO_NUMBER: 'لم يظهر رقم هذا الزبون. أجبه من هنا.',
   WINDOW_CLOSED: 'مر أكثر من 24 ساعة على آخر رسالة من الزبون. اختر نصاً وافق عليه واتساب، أو راسله من هاتفك.', ASKED_TO_STOP: 'طلب الزبون إيقاف الرسائل. لا نراسله حتى يكتب لك من جديد.', NO_CONSENT: 'لم يوافق الزبون على رسائلك بعد.', TEMPLATE_NOT_APPROVED: 'لم يوافق واتساب على هذا النص بعد.', NO_CHANNEL: 'لم يُربط رقم واتساب للمتجر.',
   CHANNEL_STOPPED: 'توقف الإرسال التلقائي. راسله من هاتفك حتى يُصلح.', DAILY_LIMIT: 'بلغتم الحد اليومي للرسائل. راسله من هاتفك أو ارفع الحد من الإعدادات.', BLANK_AT_EDGE: 'لا يقبل واتساب نصاً يبدأ بفراغ أو ينتهي به. أضف كلمة قبله أو بعده.', ALREADY_SUBMITTED: 'هذا النص عند واتساب بالفعل.', INVALID_LIMIT: 'اكتب حداً يومياً من 1 إلى 100000.' };
@@ -33,15 +34,16 @@ async function begin() {
   if (!me.sections.externalManual && !me.sections.externalAuto) throw Object.assign(new Error('SECTION_OFF'), { status: 403 });
   if (me.suspended) throw Object.assign(new Error('SUSPENDED'), { status: 403 });
   ({ apps } = await api('external/apps')); await loadTexts(); if (me.sections.externalAuto) auto = await api('external/automatic');
+  rail(me, 'external'); for (const b of document.querySelectorAll('.openSettings')) b.onclick = showSettings;
   $('app').classList.remove('hidden'); for (const a of document.querySelectorAll('.toInternal')) a.classList.toggle('hidden', !me.sections.internal);
   $('meName').textContent = me.name; for (const x of document.querySelectorAll('#tenant,.who b')) x.textContent = me.tenantName; for (const x of document.querySelectorAll('.letter')) x.textContent = initial(me.tenantName); paintBar();
   $('addBtn').classList.toggle('hidden', !canWrite()); for (const b of document.querySelectorAll('.openSettings')) b.classList.toggle('hidden', !manages());
-  await loadList(); openNext();
+  await loadList(); openNext(); if (settingsNext && manages()) showSettings();
   if (auto) { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000); }
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.contact) { sessionStorage.setItem('openNextContact', e.data.contact); openNext(); } });
 function openNext() { const id = sessionStorage.getItem('openNextContact'); if (!id || !me) return; sessionStorage.removeItem('openNextContact'); open(id).catch(() => {}); }
-const loadTexts = async () => { ({ readyTexts: texts, variables } = await api('external/ready-texts')); };
+const loadTexts = async () => { ({ readyTexts: texts, variables } = await api('external/ready-texts')); if (!me.ratingLinks) texts = texts.filter((t) => !t.body.includes('رابط_التقييم')); };
 
 async function loadList() {
   const { contacts } = await api(`external/contacts?limit=50&q=${encodeURIComponent($('q').value.trim())}`);
@@ -62,6 +64,7 @@ async function open(id, keep = false) {
   if (!keep) { chosen = { text: null, context: current.contexts[0]?.ref || null }; unsure = null; }
   $('title').textContent = current.name; $('moreBtn').classList.toggle('hidden', !canWrite()); $('app').classList.add('open'); draw();
   if (draft) { $('text').value = draft; checkBlanks(); }
+  const left = JSON.parse(sessionStorage.getItem('textFor') || 'null'); if (left?.id === id && $('text')) { sessionStorage.removeItem('textFor'); $('text').value = left.text; checkBlanks(); $('text').scrollIntoView({ block: 'center' }); } // an outcome to tell, from a complaint
   if (auto && current.messages.length) api(`external/contacts/${id}/read`, { method: 'POST' }).then(loadList).catch(() => {});
 }
 const card = (title, ...parts) => el('section', { className: 'card' }, title && el('h2', { textContent: title }), ...parts);
@@ -183,6 +186,7 @@ $('moreBtn').onclick = () => {
   const id = current.id; const name = el('input', { value: current.name, maxLength: 200, ariaLabel: 'الاسم' });
   dialog('البطاقة', null, card(null, el('label', {}, 'الاسم', name), button('احفظ الاسم', run(async () => { await api(`external/contacts/${id}`, { method: 'PATCH', body: { name: name.value } }); $('dialog').close(); await open(id, true); await loadList(); }), 'quiet')),
     current.accounts.length > 0 && card('أرقامه وحساباته', el('div', { className: 'lines' }, ...current.accounts.map((a) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: app(a.app).label }), el('div', { className: 'sub' }, el('bdi', { textContent: a.address || 'رقمه غير ظاهر' }))), button('أزله', run(async () => { if (!await sure(`هل تزيل ${app(a.app).label} من البطاقة؟`, 'أزله')) return; await api(`external/contacts/${id}/accounts/${a.id}`, { method: 'DELETE' }); $('dialog').close(); await open(id, true); await loadList(); }), 'link'))))),
+    button('افتح شكوى', () => { const what = el('input', { maxLength: 200, ariaLabel: 'ما المشكلة؟' }); dialog('شكوى جديدة', null, card(null, el('label', {}, 'ما المشكلة؟', what)), button('افتح الشكوى', run(async () => { const r = await api('tickets', { method: 'POST', body: { title: what.value, contactId: id, contextRef: chosen.context, priority: 'high' } }); location.href = `./complaints#ticket=${r.ticketId}`; }))); }, 'quiet'),
     manages() && button('احذف الزبون وكل ما سُجل له', run(async () => { if (!await sure('تُحذف البطاقة وأرقامها وسجلها نهائياً. هل تحذفها؟', 'احذفها', true)) return; await api(`external/contacts/${id}`, { method: 'DELETE' }); $('dialog').close(); $('back').click(); $('card').replaceChildren(); $('title').textContent = 'اختر زبوناً'; $('moreBtn').classList.add('hidden'); await loadList(); }), 'quiet'));
 };
 const showSettings = run(async () => {
@@ -192,7 +196,6 @@ const showSettings = run(async () => {
     card('حسابات متجرك', hint('تظهر لزبائنك في صفحة المتجر ليكتبوا لك أولاً.'), ...apps.map((a) => { const i = el('input', { dir: 'ltr', value: accounts.find((x) => x.app === a.id)?.address || '', ariaLabel: a.label });
       return el('div', {}, el('label', { textContent: `${a.label}، ${a.addressHint}` }), el('div', { className: 'row' }, i, button('احفظ', run(async () => { i.value = (await api(`external/store-accounts/${a.id}`, { method: 'PUT', body: { address: i.value } })).address || ''; say('حُفظ'); }), 'link'))); })));
 });
-for (const b of document.querySelectorAll('.openSettings')) b.onclick = showSettings;
 const states = { none: 'لم يُرسل إلى واتساب بعد', pending: 'ينتظر موافقة واتساب', approved: 'وافق عليه واتساب', rejected: 'رفضه واتساب', paused: 'أوقفه واتساب مؤقتاً', changed: 'تغيّر بعد الموافقة، ويحتاج موافقة جديدة', advertising: 'عدّه واتساب إعلاناً وأجره أعلى، فلا يُرسل. غيّر النص' };
 function automaticSettings() {
   const c = auto.channel; const title = 'واتساب التلقائي'; const again = async (next) => { auto = next; if (current) { drawThread(); drawSend(); } await showSettings(); };
@@ -203,10 +206,10 @@ function automaticSettings() {
     c.stoppedReason && notice('warn', `توقف الإرسال: ${because(c.stoppedReason)}.`, el('div', { className: 'chips' }, button('أصلحته، شغّله', run(async () => again(await api('external/automatic', { method: 'PUT', body: { resume: true } }))), 'quiet'))),
     el('div', { className: 'row' }, el('span', { className: 'big', textContent: auto.usedToday }), el('span', { className: 'grow hint', textContent: `من ${c.dailyLimit} في آخر 24 ساعة` })), hint(`هذا الشهر: ${auto.month.charged} بأجر، و${auto.month.free} مجاناً.`),
     el('div', {}, el('label', { textContent: 'أكثر عدد يُرسل في 24 ساعة' }), el('div', { className: 'row' }, limit, button('احفظ', run(async () => again(await api('external/automatic', { method: 'PUT', body: { dailyLimit: Number(limit.value) } }))), 'link')))),
-  card('ما يُرسل وحده', el('div', { className: 'lines' }, ...auto.texts.map((t) => {
+  card('ما يُرسل وحده', el('div', { className: 'lines' }, ...auto.texts.filter((t) => texts.some((x) => x.id === t.id)).map((t) => {
     const box = switchBox(t.automatic === true, `${t.title}، يُرسل وحده`); box.onchange = run(async () => { try { auto = await api('external/automatic', { method: 'PUT', body: { automatic: { [texts.find((x) => x.id === t.id).key]: box.checked } } }); } catch (e) { box.checked = !box.checked; throw e; } });
     const ask = ['none', 'rejected', 'changed', 'advertising'].includes(t.status);
-    return el('div', { className: 'line' }, el('div', {}, el('b', { textContent: t.title }), el('div', { className: 'sub', textContent: states[t.status] + (t.reason ? ` (${t.reason})` : '') }), ask && button('أرسله للموافقة', run(async () => again(await api(`external/automatic/templates/${t.id}`, { method: 'POST' }))), 'link')), t.automatic !== null && box); })))];
+    return el('div', { className: 'line' }, el('div', {}, el('b', { textContent: t.title }), t.id === 'ask_rating' && el('div', { className: 'sub', textContent: 'بعد التسليم بثلاث ساعات، في وقت الدوام' }), el('div', { className: 'sub', textContent: states[t.status] + (t.reason ? ` (${t.reason})` : '') }), ask && button('أرسله للموافقة', run(async () => again(await api(`external/automatic/templates/${t.id}`, { method: 'POST' }))), 'link')), t.automatic !== null && box); })))];
 }
 function textDialog(t) {
   const title = el('input', { value: t?.title || '', maxLength: 100, ariaLabel: 'العنوان' }); const body = el('textarea', { value: t?.body || '', maxLength: 1000, className: 'write', ariaLabel: 'النص' });

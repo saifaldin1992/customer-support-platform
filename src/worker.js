@@ -5,6 +5,7 @@ import { asSystem, emit } from './db.js';
 import { sendNotifications } from './modules/notifications.js';
 import { createAutomatic } from './modules/automatic.js';
 import { prunePictures } from './modules/pictures.js';
+import { markLateComplaints } from './modules/tickets.js';
 
 const MAX_ATTEMPTS = 10;
 export const signWebhook = (secret, timestamp, body) => crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
@@ -45,7 +46,7 @@ export const markLateReplies = (pool) => asSystem(pool, async (c) => {
   for (const r of rows) await emit(c, r.tenant_id, 'conversation.late', { conversationId: r.id, kind: 'customer' });
   return rows.length;
 });
-export const pruneEvents = (pool) => asSystem(pool, async (c) => (await c.query("DELETE FROM support.outbox WHERE created_at < now() - interval '30 days'")).rowCount);
+export const pruneEvents = (pool) => asSystem(pool, async (c) => { await c.query("DELETE FROM support.conversation_viewers WHERE seen_at < now() - interval '1 hour'"); return (await c.query("DELETE FROM support.outbox WHERE created_at < now() - interval '30 days'")).rowCount; });
 
 export function startWorker(pool, config, log = console) {
   const automatic = createAutomatic(pool, config);
@@ -55,7 +56,7 @@ export function startWorker(pool, config, log = console) {
       while (!stopped && config.channelSecret && (await automatic.work()) >= 20);
       while (!stopped && (await sendNotifications(pool, config)) === 20);
       while (!stopped && (await deliverEvents(pool, config)) === 20);
-      if (Date.now() - lastSlow > 60000) { lastSlow = Date.now(); await markLateReplies(pool); await pruneEvents(pool); await prunePictures(pool); }
+      if (Date.now() - lastSlow > 60000) { lastSlow = Date.now(); await markLateReplies(pool); await asSystem(pool, (c) => markLateComplaints(c, config)); await pruneEvents(pool); await prunePictures(pool); }
     } catch (e) { log.error('worker:', e.message); }
     if (!stopped) timer = setTimeout(run, 2000);
   };

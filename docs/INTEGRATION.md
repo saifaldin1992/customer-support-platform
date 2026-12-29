@@ -44,7 +44,7 @@ A chat that was closed less than a day ago is returned again, so the customer ca
 
 ## 4. Hear about new messages
 
-Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `conversation.rated`, `message.created`.
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `rating.received`, `complaint.opened`, `complaint.late`, `complaint.resolved`, `complaint.reopened`, `message.created`.
 
 ```json
 {"id":"...","type":"message.created","tenantRef":"store-42","assignedToRef":"user-7","participantRefs":[],
@@ -63,6 +63,19 @@ For staff there are two ways, and you can use both:
 - **From your platform**, with the events above, if your own app already sends notifications.
 
 Customers are notified by your platform: on `message.created` with `senderSide` other than `customer` and `visibility` `public`.
+
+### Ratings
+
+Set `PUBLIC_URL` to the service's own address. A rating link opens without signing in and works once.
+
+```http
+POST /api/integration/tenants/store-42/rating-links   {"customerRef":"customer-9","customerName":"Sara","contextRef":"order-1042"}
+->  {"rated":false,"url":"https://SERVICE/rate#CODE"}   or   {"rated":true}   when that order was rated
+GET  /api/integration/tenants/store-42/rating          ->  {"count":37,"average":4.3,"counts":[1,0,3,9,24]}   the last 12 months, for the store's page
+```
+
+Use your platform's own `ref` in place of a store's to ask how its team did. The page wears the store's colour and logo when you give them:
+`PUT /tenants/store-42 {"name":"Rose Store","brand":{"color":"#0e6b57","logo":"https://store.example/logo.png"}}`.
 
 ## 5. The external section
 
@@ -103,7 +116,7 @@ POST /api/integration/tenants/store-42/external-events   {"event":"on_the_way","
 ->  {"sent":true,"messageId":"..."}   or   {"sent":false,"reason":"NO_CONSENT","messageId":"..."}
 ```
 
-   Events: `order_received`, `on_the_way`, `no_answer`, `delivered`. When it is not sent, the reason is shown to the store, which can send by hand.
+   Events: `order_received`, `on_the_way`, `no_answer`, `delivered`. A delivery also asks for a rating, three hours later and in opening hours, when the store switched that text on: the answer holds it under `rating`. When it is not sent, the reason is shown to the store, which can send by hand.
 
 A customer must have agreed to be written to. Tell the service when they did, with the moment they did:
 `PUT .../contacts/customer-9 {"name":"Sara","accounts":{"whatsapp":"PHONE"},"consent":{"whatsapp":{"agreed":true,"at":"2027-01-03T10:00:00Z"}}}`.
@@ -152,4 +165,5 @@ If the service connects with a different login, grant it that role: `GRANT suppo
 | `POST /api/devices`, `POST /api/devices/remove` | a browser's push subscription |
 | `POST /api/external/contacts/:id/messages` | `{"accountId","text"}` or `{"accountId","readyTextId","contextRef"}`, with an `idempotency-key` header |
 | `GET` and `PUT /api/external/automatic` | state, daily limit, what goes out by itself |
-| `/api/tickets`, `/api/knowledge`, `/api/admin/tenants` | tickets, articles, stores (platform owner) |
+| `/api/ratings`, `/api/rating-links`, `/api/tickets`, `/api/numbers` | ratings, a new link, complaints, the numbers |
+| `/api/knowledge`, `/api/admin/tenants` | articles, stores (platform owner) |

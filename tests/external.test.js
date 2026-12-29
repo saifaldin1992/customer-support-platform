@@ -108,10 +108,10 @@ test('ready texts: managers word them, a wrong blank is refused, and the origina
   assert.equal((await owner('PUT', '/ready-texts/delivered', { title: 'شكر', body: 'شكراً {{اسم_الزبون}}' })).status, 200);
   const { id } = (await owner('POST', '/ready-texts', { title: 'عرض', body: 'أهلاً' })).body;
   const list = async (who = 'a-owner') => (await as(who)('GET', '/ready-texts')).body.readyTexts;
-  let mine = await list(); assert.equal(mine.length, 5); const row = mine.find((t) => t.key === 'delivered'); assert.deepEqual([row.title, row.changed], ['شكر', true]);
-  assert.equal((await list('b-owner')).length, 4, 'another store keeps its own');
+  let mine = await list(); assert.equal(mine.length, 6); const row = mine.find((t) => t.key === 'delivered'); assert.deepEqual([row.title, row.changed], ['شكر', true]);
+  assert.equal((await list('b-owner')).length, 5, 'another store keeps its own');
   await owner('DELETE', `/ready-texts/${row.id}`); await owner('DELETE', `/ready-texts/${id}`);
-  mine = await list(); assert.equal(mine.length, 4); assert.notEqual(mine.find((t) => t.key === 'delivered').title, 'شكر');
+  mine = await list(); assert.equal(mine.length, 5); assert.notEqual(mine.find((t) => t.key === 'delivered').title, 'شكر');
 });
 
 test('search finds a customer by name, local number, part of it, account and order', async () => {

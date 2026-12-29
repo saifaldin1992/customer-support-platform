@@ -129,7 +129,8 @@ test('roles: a viewer reads and does not write; an agent does not publish; assig
 test('tickets: create, move, reject an unknown status', async () => {
   const c = await s.chat('a', 'cust-8');
   const id = (await s.call('POST', '/api/tickets', { token: w.t['a-agent'], body: { title: 'استبدال', conversationIds: [c.conversationId] } })).body.ticketId;
-  assert.equal((await s.call('PATCH', `/api/tickets/${id}`, { token: w.t['a-agent'], body: { status: 'resolved' } })).status, 200);
+  assert.equal((await s.call('PATCH', `/api/tickets/${id}`, { token: w.t['a-agent'], body: { status: 'resolved' } })).body.error, 'RESULT_NEEDED');
+  assert.equal((await s.call('PATCH', `/api/tickets/${id}`, { token: w.t['a-agent'], body: { status: 'resolved', result: 'استبدلناها' } })).status, 200);
   assert.equal((await s.call('PATCH', `/api/tickets/${id}`, { token: w.t['a-agent'], body: { status: 'nope' } })).status, 400);
   assert.equal((await s.call('GET', '/api/tickets?status=resolved', { token: w.t['b-owner'] })).body.tickets.length, 0);
 });

@@ -33,6 +33,16 @@ export function addOpenMinutes(hours, from, n) {
   }
   return new Date(t);
 }
+// How many of the minutes between two moments the store was open.
+export function openMinutes(hours, from, to) {
+  if (!hours || nextOpening(hours, from) === null) return Math.max(0, Math.floor((to - from) / 60000));
+  let t = from; let sum = 0;
+  for (let guard = 0; t !== null && t < to && guard < 5000; guard++) {
+    const open = untilClose(hours, t); if (!open) { t = nextOpening(hours, t); continue; }
+    const step = Math.min(open, (to - t) / 60000); sum += step; t += step * 60000;
+  }
+  return Math.floor(sum);
+}
 export const readHours = async (client, tenantId) => (await client.query('SELECT time_zone, days, away_text FROM support.work_hours WHERE tenant_id = $1', [tenantId])).rows[0] || null;
 
 export const getHours = (pool, ctx) => withIdentity(pool, ctx, async (client) => {

@@ -1,9 +1,10 @@
 // Staff inbox. The host platform opens this page with a staff token in the address fragment (#token=...),
 // which browsers never send to a server; it is moved to this tab's memory at once.
 import { toJpeg } from './picture.js';
-import { $, el, icon, button, switchBox, notice, clock, dayName, say, sure, paintBar, initial } from './ui.js';
+import { $, el, icon, button, switchBox, notice, clock, dayName, say, sure, paintBar, initial, rail, askStars } from './ui.js';
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.get('token')) { sessionStorage.setItem('staffToken', fragment.get('token')); history.replaceState(null, '', location.pathname + location.search); }
+const settingsNext = fragment.get('settings'); if (settingsNext) history.replaceState(null, '', location.pathname + location.search);
 if (fragment.get('conversation')) { sessionStorage.setItem('openNext', fragment.get('conversation')); history.replaceState(null, '', location.pathname + location.search); }
 const base = new URL('.', location.href).href;
 let picture = null; // the picture waiting to be sent, and its id once it is uploaded
@@ -17,7 +18,7 @@ async function api(path, { method = 'GET', body, key } = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'FAILED'), { status: res.status });
   return data;
 }
-const errors = { VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط', FORBIDDEN: 'هذه الخطوة ليست ضمن صلاحيتك', CONVERSATION_NOT_FOUND: 'لم تعد هذه المحادثة متاحة لك', BODY_TOO_LARGE: 'الصورة كبيرة جداً. اختر صورة أصغر.', INVALID_HOURS: 'اختر يوماً واحداً على الأقل، ووقت البداية والنهاية لكل يوم.', AWAY_TEXT_TOO_LONG: 'اجعل الرد التلقائي أقصر من 500 حرف.',
+const errors = { RATING_LINKS_OFF: 'روابط التقييم غير مشغّلة في هذه المنصة بعد.', EMPTY_TITLE: 'اكتب عنوان الشكوى.', NOT_ASKED: 'وصل تقييم هذه المحادثة من قبل.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط', FORBIDDEN: 'هذه الخطوة ليست ضمن صلاحيتك', CONVERSATION_NOT_FOUND: 'لم تعد هذه المحادثة متاحة لك', BODY_TOO_LARGE: 'الصورة كبيرة جداً. اختر صورة أصغر.', INVALID_HOURS: 'اختر يوماً واحداً على الأقل، ووقت البداية والنهاية لكل يوم.', AWAY_TEXT_TOO_LONG: 'اجعل الرد التلقائي أقصر من 500 حرف.',
   UNKNOWN_VARIABLE: 'في النص فراغ لا نعرفه. استعمل الفراغات الظاهرة فقط.', INVALID_READY_TEXT: 'اكتب عنواناً ونصاً لا يزيد عن 1000 حرف.' };
 const explain = (e) => { if (e.message !== 'SIGNED_OUT') say(errors[e.message] || 'تعذر إكمال الخطوة. حاول مرة ثانية.'); };
 
@@ -37,10 +38,10 @@ async function begin() {
   me = await api('api/me');
   if (!me.sections.internal) { location.replace(new URL('external', base)); return; }
   for (const a of document.querySelectorAll('.toExternal')) a.classList.toggle('hidden', !(me.sections.externalManual || me.sections.externalAuto) || me.suspended); members = (await api('api/members')).members;
-  $('signin').classList.add('hidden'); $('app').classList.remove('hidden'); $('meName').textContent = me.name; for (const x of document.querySelectorAll('#tenant,.who b')) x.textContent = me.tenantName; for (const x of document.querySelectorAll('.letter')) x.textContent = initial(me.tenantName); paintBar();
+  $('signin').classList.add('hidden'); $('app').classList.remove('hidden'); rail(me, 'internal'); for (const b of document.querySelectorAll('.openSettings')) b.onclick = attempt(showSettings); $('meName').textContent = me.name; for (const x of document.querySelectorAll('#tenant,.who b')) x.textContent = me.tenantName; for (const x of document.querySelectorAll('.letter')) x.textContent = initial(me.tenantName); paintBar();
   const tabs = me.suspended ? TABS.member.slice(1, 2) : TABS[me.side];
   $('tabs').replaceChildren(...tabs.map(([k, label]) => Object.assign(button(label, () => pick(k)), { id: `tab-${k}` })));
-  pick(tabs[0][0]); keepNotifications(); openNext();
+  pick(tabs[0][0]); keepNotifications(); openNext(); if (settingsNext) attempt(showSettings)();
   clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
 }
 function pick(k) { kind = k; for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.id === `tab-${k}`); loadList().catch(explain); }
@@ -62,7 +63,7 @@ async function loadList() {
 $('q').oninput = () => { clearTimeout($('q').t); $('q').t = setTimeout(() => loadList().catch(explain), 300); };
 
 async function open(c) {
-  current = c; lastSeq = 0; lastDay = null; note = false; dropPicture(); showReplies(false); forget(); $('text').value = ''; $('readyBtn').classList.toggle('hidden', c.kind !== 'customer'); $('msgs').replaceChildren(); $('title').textContent = titleOf(c); $('up').textContent = $(`tab-${c.kind}`)?.textContent || 'الداخلية';
+  current = c; lastSeq = 0; lastDay = null; note = false; dropPicture(); showReplies(false); forget(); $('text').value = ''; mineSeen = []; about(null); $('here').classList.add('hidden'); $('readyBtn').classList.toggle('hidden', c.kind !== 'customer'); $('rateBtn').classList.toggle('hidden', !me.ratingLinks || me.role === 'viewer' || c.kind === 'team' || (me.side === 'member' && c.kind !== 'customer')); $('msgs').replaceChildren(); $('title').textContent = titleOf(c); $('up').textContent = $(`tab-${c.kind}`)?.textContent || 'الداخلية';
   $('app').classList.add('open'); $('form').classList.toggle('hidden', me.role === 'viewer' && c.kind !== 'team'); $('noteBtn').classList.toggle('hidden', c.kind === 'team'); showNote(); tools();
   await loadMessages().catch(explain); loadList().catch(() => {});
 }
@@ -75,6 +76,7 @@ function tools() {
   $('rating')?.remove(); if (current.rating) $('tools').append(el('span', { id: 'rating', className: 'tag good', textContent: [`قيّم الزبون: ${current.rating.score} من 5`, current.rating.comment].filter(Boolean).join(' · ') }));
   $('closeBtn').textContent = current.status === 'closed' ? 'أعد فتحها' : 'أغلق المحادثة';
   $('escalateBtn').classList.toggle('hidden', !own || !customer || me.side !== 'member' || (current.escalated && !['owner', 'admin'].includes(me.role)));
+  $('complainBtn').classList.toggle('hidden', me.suspended || !own || !customer);
   $('escalateBtn').textContent = current.escalated ? 'ألغِ التصعيد' : 'صعّدها';
 }
 const change = async (body) => { try { await api(`api/conversations/${current.id}`, { method: 'PATCH', body }); await loadList(); } catch (e) { explain(e); tools(); } };
@@ -83,18 +85,39 @@ $('closeBtn').onclick = () => change({ status: current.status === 'closed' ? 'op
 $('escalateBtn').onclick = async () => { if (current.escalated || await sure('سيقرأ فريق المنصة هذه المحادثة كلها ما عدا ملاحظاتكم الداخلية. هل تصعّدها؟', 'صعّدها')) change({ escalated: !current.escalated }); };
 
 async function loadMessages() {
-  const id = current.id; const { messages } = await api(`api/conversations/${id}/messages?limit=100${lastSeq ? `&after=${lastSeq}` : ''}`);
+  const id = current.id; const { messages, alsoHere, readSeq, question } = await api(`api/conversations/${id}/messages?limit=100${lastSeq ? `&after=${lastSeq}` : ''}`);
   if (current?.id !== id) return;
-  const fresh = messages.filter((m) => m.sequenceNumber > lastSeq); if (!fresh.length) return;
+  $('here').classList.toggle('hidden', !alsoHere.length); $('here').replaceChildren(icon('person'), el('div', { textContent: `${alsoHere.join(' و')} ${alsoHere.length > 1 ? 'يفتحون' : 'يفتح'} هذه المحادثة الآن` })); about(question);
+  const fresh = messages.filter((m) => m.sequenceNumber > lastSeq); if (!fresh.length) return seen(readSeq);
   lastSeq = fresh.at(-1).sequenceNumber;
   for (const m of fresh) {
     const day = dayName(m.createdAt); if (day !== lastDay) { lastDay = day; $('msgs').append(el('span', { className: 'date', textContent: day })); }
     const by = [m.note && 'ملاحظة داخلية', m.senderSide === 'system' ? 'رد تلقائي' : m.mine ? null : m.senderName].filter(Boolean).join(' · ');
-    $('msgs').append(el('div', { className: `msg${m.mine ? ' mine' : ''}${m.note ? ' note' : ''}` }, by && el('small', { textContent: by }), m.picture && photo(m.picture), m.body, el('small', { textContent: clock(m.createdAt) })));
+    const bubble = el('div', { className: `msg${m.mine ? ' mine' : ''}${m.note ? ' note' : ''}` }, by && el('small', { textContent: by }), m.picture && photo(m.picture), m.body, el('small', { textContent: clock(m.createdAt) })); $('msgs').append(bubble); if (m.mine && !m.note) mineSeen.push([m.sequenceNumber, bubble.lastChild, clock(m.createdAt)]);
   }
+  seen(readSeq);
   $('msgs').scrollTop = $('msgs').scrollHeight;
   if (!document.hidden) await api(`api/conversations/${id}/read`, { method: 'POST', body: { seq: lastSeq } });
 }
+// Under the last message the other end has read, and only there.
+let mineSeen = [];
+function seen(readSeq) { const at = mineSeen.findLast(([n]) => n <= readSeq); for (const x of mineSeen) x[1].textContent = x === at ? `${x[2]} · قُرئت` : x[2]; }
+// A merchant's talk with the platform, once closed: how was it?
+let asked = '';
+function about(q) {
+  const key = q ? `${current.id}:${q.name}` : ''; if (key === asked) return; asked = key; $('question').classList.toggle('hidden', !q); if (!q) return; const { id } = current;
+  $('question').replaceChildren(el('b', { textContent: `كيف كانت خدمة فريق ${q.name}؟` }), ...askStars(async (body) => { try { await api(`api/conversations/${id}/rating`, { method: 'POST', body: { about: q.about, ...body } }); say('وصل تقييمك، شكراً لك'); await loadMessages(); } catch (e) { explain(e); } }), el('p', { className: 'hint', textContent: `يقرأ تقييمك مدير ${q.name}.` }));
+}
+$('rateBtn').onclick = async () => {
+  const { id } = current;
+  try { const r = await api(`api/conversations/${id}/rating-link`, { method: 'POST' }); if (current?.id !== id) return; if (r.rated) return say('قُيّم هذا الطلب من قبل.'); const t = $('text'); if (note) { note = false; showNote(); } t.value = [t.value.trim(), `قيّم خدمتنا من هنا: ${r.url}`].filter(Boolean).join('\n'); grow(); t.focus(); } catch (e) { explain(e); }
+};
+$('complainBtn').onclick = () => {
+  const { id } = current; const title = el('input', { maxLength: 200, ariaLabel: 'العنوان' }); const details = el('textarea', { className: 'write', maxLength: 2000, ariaLabel: 'التفاصيل' });
+  $('dialogForm').replaceChildren(bar('شكوى جديدة'), card(null, hint('تبقى حتى يعرف الزبون نتيجتها، ولها رقم ومسؤول وموعد.'), el('label', {}, 'ما المشكلة؟', title), el('label', {}, 'التفاصيل (اختياري)', details)),
+    button('افتح الشكوى', attempt(async () => { const r = await api('api/tickets', { method: 'POST', body: { title: title.value, details: details.value, priority: 'high', conversationIds: [id] } }); location.href = new URL(`complaints#ticket=${r.ticketId}`, base).href; })));
+  $('dialog').onclose = null; $('dialog').showModal(); document.activeElement?.blur();
+};
 function showNote() { $('noteBtn').setAttribute('aria-pressed', note); $('text').placeholder = note ? 'ملاحظة يراها فريقك فقط' : 'اكتب رسالتك'; }
 $('noteBtn').onclick = () => { note = !note; showNote(); $('text').focus(); };
 $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(min-width:900px)').matches) { e.preventDefault(); $('form').requestSubmit(); } };
@@ -173,7 +196,6 @@ async function openNext() {
 // Settings: this device for everyone, hours and ready replies for managers.
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const attempt = (fn) => async () => { try { await fn(); } catch (e) { explain(e); } };
-for (const b of document.querySelectorAll('.openSettings')) b.onclick = attempt(showSettings);
 const bar = (title, back) => el('div', { className: 'bar' }, el('h1', { textContent: title }), Object.assign(button('', back || (() => $('dialog').close()), 'round', icon(back ? 'back' : 'close')), { ariaLabel: back ? 'رجوع' : 'إغلاق' }));
 const card = (title, ...parts) => el('section', { className: 'card' }, title && el('h2', { textContent: title }), ...parts);
 const hint = (textContent) => el('p', { className: 'hint', textContent });

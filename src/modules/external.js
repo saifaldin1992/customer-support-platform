@@ -1,8 +1,9 @@
 // The external section, by hand: a customer's card, a ready text, and a link that opens the app on the person's own phone.
 import { withIdentity, asSystem, audit, emit } from '../db.js';
 import { fail } from '../errors.js';
-import { readAll, fill, hasBlank, FACTS } from './ready_texts.js';
+import { readAll, fill, hasBlank, asksRating, FACTS } from './ready_texts.js';
 import { windowEnds } from './automatic.js';
+import { linkForContact } from './ratings.js';
 
 const mayWrite = (ctx) => { if (ctx.role === 'viewer') fail(403, 'VIEWER_CANNOT_WRITE'); };
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
@@ -120,7 +121,7 @@ export function createExternal(pool, config) {
         if (keep.external_ref && gone.external_ref) fail(409, 'BOTH_KNOWN_TO_PLATFORM');
         await client.query('UPDATE support.contact_accounts SET contact_id = $1 WHERE contact_id = $2', [id, other]);
         await client.query('UPDATE support.external_log SET contact_id = $1 WHERE contact_id = $2', [id, other]);
-        await client.query('UPDATE support.external_messages SET contact_id = $1 WHERE contact_id = $2', [id, other]);
+        for (const t of ['external_messages', 'rating_links', 'ratings', 'tickets']) await client.query(`UPDATE support.${t} SET contact_id = $1 WHERE contact_id = $2`, [id, other]);
         await client.query('INSERT INTO support.contact_contexts (tenant_id, contact_id, ref, facts, updated_at) SELECT tenant_id, $1, ref, facts, updated_at FROM support.contact_contexts WHERE contact_id = $2 ON CONFLICT DO NOTHING', [id, other]);
         await client.query('DELETE FROM support.contacts WHERE id = $1', [other]);
         await client.query('UPDATE support.contacts SET external_ref = coalesce(external_ref, $2), updated_at = now() WHERE id = $1', [id, gone.external_ref]);
@@ -130,7 +131,11 @@ export function createExternal(pool, config) {
     },
     async removeContact(ctx, id) { // the customer's card, numbers and history, when they ask to be forgotten
       manages(ctx);
-      return withIdentity(pool, ctx, async (client) => { await card(client, id, { lock: true }); await client.query('DELETE FROM support.contacts WHERE id = $1', [id]); await audit(client, ctx, ctx.tenantId, 'contact.remove', 'contact', id, null, null); return { removed: true }; });
+      return withIdentity(pool, ctx, async (client) => { await card(client, id, { lock: true });
+        // The score still counts for the store; whose it was and what they wrote do not stay.
+        await client.query('UPDATE support.ratings SET customer_name = NULL, comment = NULL, context_ref = NULL, reply = NULL WHERE contact_id = $1', [id]);
+        await client.query('UPDATE support.tickets SET customer_name = NULL, details = NULL WHERE contact_id = $1', [id]);
+        await client.query('DELETE FROM support.contacts WHERE id = $1', [id]); await audit(client, ctx, ctx.tenantId, 'contact.remove', 'contact', id, null, null); return { removed: true }; });
     },
 
     async preview(ctx, id, input) {
@@ -138,7 +143,9 @@ export function createExternal(pool, config) {
         const c = await card(client, id);
         const ready = (await readAll(client)).find((r) => r.id === input.readyTextId) || fail(404, 'READY_TEXT_NOT_FOUND');
         const facts = input.contextRef ? (await client.query('SELECT facts FROM support.contact_contexts WHERE contact_id = $1 AND ref = $2', [id, String(input.contextRef)])).rows[0]?.facts || fail(404, 'CONTEXT_NOT_FOUND') : {};
-        return fill(ready.body, { ...facts, customer_name: c.name, store_name: ctx.tenantName });
+        const link = asksRating(ready.body) && ctx.role !== 'viewer' && config.publicUrl ? await linkForContact(client, config, ctx.tenantId, id, input.contextRef, ctx.userId) : null;
+        if (link?.rated) fail(409, 'ALREADY_RATED');
+        return fill(ready.body, { ...facts, customer_name: c.name, store_name: ctx.tenantName, rating_link: link?.url });
       });
     },
     // The link is built here from the very text that goes in the log, so the log says what the app was opened with.

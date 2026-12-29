@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { withIdentity, asSystem, audit, emit } from '../db.js';
 import { fail } from '../errors.js';
 import { queuePush } from './notifications.js';
+import { readHours, openMinutes } from './hours.js';
 
 const STATUSES = ['open', 'pending', 'closed'];
 const isManager = (ctx) => ctx.role === 'owner' || ctx.role === 'admin';
@@ -23,7 +24,7 @@ export async function listConversations(pool, ctx, { id, kind, status, assigned,
           AND m.sequence_number > coalesce(r.last_read_seq, 0) AND m.sender_id IS DISTINCT FROM $1::uuid AND m.sender_side <> 'system' LIMIT 100) x) AS unread
      FROM support.conversations c
      LEFT JOIN support.conversation_reads r ON r.tenant_id = c.tenant_id AND r.conversation_id = c.id AND r.reader = $1::uuid::text
-     LEFT JOIN support.ratings rt ON rt.tenant_id = c.tenant_id AND rt.conversation_id = c.id
+     LEFT JOIN LATERAL (SELECT score, comment FROM support.ratings x WHERE x.conversation_id = c.id AND (x.tenant_id = c.tenant_id OR c.kind = 'support') ORDER BY created_at DESC LIMIT 1) rt ON TRUE
      LEFT JOIN LATERAL (SELECT body, sender_name, visibility, picture_id FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sender_side <> 'system'
        ORDER BY sequence_number DESC LIMIT 1) lm ON TRUE
      WHERE ($2::text IS NULL OR c.kind = $2) AND ($3::text IS NULL OR c.status = $3) AND ($4::boolean IS NOT TRUE OR c.assigned_to = $1::uuid)
@@ -105,6 +106,7 @@ export async function updateConversation(pool, ctx, id, input, config) {
       `UPDATE support.conversations SET status = $2::text, assigned_to = $3, escalated_at = $4, escalated_by = CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE coalesce(escalated_by, $5) END,
          closed_at = CASE WHEN $2::text <> 'closed' THEN NULL WHEN status <> 'closed' THEN now() ELSE closed_at END, updated_at = now() WHERE id = $1`,
       [id, next.status, next.assigned_to, next.escalated_at, ctx.userId]);
+    if (next.status !== before.status && before.kind === 'customer') await closing(client, before.tenant_id, id, next.status === 'closed');
     const view = (r) => ({ status: r.status, assignedTo: r.assigned_to, escalated: r.escalated_at !== null });
     await emit(client, before.tenant_id, 'conversation.updated', { conversationId: id, kind: before.kind, ...view(next) });
     const tell = (reason) => queuePush(client, config, { tenantId: before.tenant_id, conversationId: id, reason, actorId: ctx.userId });
@@ -113,6 +115,12 @@ export async function updateConversation(pool, ctx, id, input, config) {
     await audit(client, ctx, before.tenant_id, 'conversation.update', 'conversation', id, view(before), view(next));
     return { conversationId: id, ...view(next) };
   });
+}
+
+// For the numbers: when the customer's question ended, in open minutes. Opened again by the store itself, it had not ended.
+async function closing(client, tenantId, id, closed) {
+  const r = (await client.query('SELECT n, started_at FROM support.conversation_rounds WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY n DESC LIMIT 1', [tenantId, id])).rows[0]; if (!r) return;
+  await client.query('UPDATE support.conversation_rounds SET closed_at = $4, close_minutes = $5 WHERE tenant_id = $1 AND conversation_id = $2 AND n = $3', [tenantId, id, r.n, closed ? new Date() : null, closed ? openMinutes(await readHours(client, tenantId), r.started_at.getTime(), Date.now()) : null]);
 }
 
 // Team rooms: whoever opened it, or a manager in it. Operations channel: the store's managers decide which staff join it.

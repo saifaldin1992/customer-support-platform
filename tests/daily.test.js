@@ -138,18 +138,18 @@ test('a closed store answers once by itself, the night does not count as late, a
 });
 
 test('the customer rates once after closing, only their own chat, and nobody else can', async () => {
-  const c = await s.chat('a', 'rate-1', 'o'); const rate = (chat, body) => s.call('POST', '/api/widget/rating', { widget: chat.token, body });
+  const c = await s.chat('a', 'rate-1', 'o'); const rate = (chat, body) => s.call('POST', '/api/widget/rating', { widget: chat.token, body: { about: 'store', ...body } });
   await write(c, 'x'); assert.equal((await rate(c, { score: 5 })).body.error, 'NOT_ASKED');
-  await patch(w.t['a-agent'], c.conversationId, { status: 'closed' }); assert.equal((await seen(c)).askRating, false, 'nobody answered, so there is nothing to rate');
+  await patch(w.t['a-agent'], c.conversationId, { status: 'closed' }); assert.equal((await seen(c)).question, null, 'nobody answered, so there is nothing to rate');
   await patch(w.t['a-agent'], c.conversationId, { status: 'open' }); await say(w.t['a-agent'], c.conversationId, 'تفضل'); await patch(w.t['a-agent'], c.conversationId, { status: 'closed' });
-  assert.equal((await seen(c)).askRating, true);
+  assert.equal((await seen(c)).question?.about, 'store');
   assert.equal((await s.chat('a', 'rate-1', 'o')).conversationId, c.conversationId, 'coming back the same day finds the same chat');
   for (const score of [0, 6, '5', 4.5]) assert.equal((await rate(c, { score })).status, 400);
   assert.equal((await rate(c, { score: 4, comment: 'سريعون' })).status, 200);
-  assert.equal((await seen(c)).askRating, false); assert.equal((await rate(c, { score: 1 })).status, 409);
+  assert.equal((await seen(c)).question, null); assert.equal((await rate(c, { score: 1 })).status, 409);
   assert.deepEqual((await one(w.t['a-owner'], c.conversationId)).rating, { score: 4, comment: 'سريعون' });
   await write(c, 'سؤال آخر'); assert.equal((await one(w.t['a-owner'], c.conversationId)).status, 'open');
-  await say(w.t['a-agent'], c.conversationId, 'تفضل'); await patch(w.t['a-agent'], c.conversationId, { status: 'closed' }); assert.equal((await seen(c)).askRating, true, 'a new closing asks again');
+  await say(w.t['a-agent'], c.conversationId, 'تفضل'); await patch(w.t['a-agent'], c.conversationId, { status: 'closed' }); assert.equal((await seen(c)).question?.about, 'store', 'a new closing asks again');
   await s.db("UPDATE support.conversations SET closed_at = now() - interval '2 days' WHERE id = $1", [c.conversationId]);
   assert.notEqual((await s.chat('a', 'rate-1', 'o')).conversationId, c.conversationId);
 });

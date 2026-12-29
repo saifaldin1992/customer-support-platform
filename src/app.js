@@ -9,20 +9,23 @@ import { AppError, fail, toAppError } from './errors.js';
 import { staffIdentity, customerIdentity } from './identity.js';
 import { sendMessage, listMessages, markRead } from './modules/messages.js';
 import { listConversations, openConversation, updateConversation, setParticipant } from './modules/conversations.js';
-import { listTickets, createTicket, moveTicket } from './modules/tickets.js';
+import { listTickets, readTicket, createTicket, changeTicket, addNote, tellCustomer } from './modules/tickets.js';
 import { listArticles, createArticle, setArticleStatus } from './modules/knowledge.js';
 import { listTenants, createTenant, listMembers } from './modules/tenants.js';
 import { listReadyTexts, repliesFor, saveReadyText, removeReadyText } from './modules/ready_texts.js';
 import { addPicture, readPicture, MAX_PICTURE } from './modules/pictures.js';
 import { addDevice, removeDevice } from './modules/notifications.js';
 import { getHours, setHours } from './modules/hours.js';
-import { rate } from './modules/ratings.js';
+import { rate, linkForConversation, looseLink, linkFromPlatform, publicScore, readLink, rateByLink, listRatings, listStores, replyToRating } from './modules/ratings.js';
+import { numbers } from './modules/numbers.js';
 import { createExternal } from './modules/external.js';
 import { createAutomatic } from './modules/automatic.js';
 import { putTenant, putMember, removeMember, staffSession, customerSession } from './modules/integration.js';
 
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
   '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
+  '/ratings': ['service.html', 'text/html'], '/complaints': ['service.html', 'text/html'], '/numbers': ['service.html', 'text/html'], '/service.js': ['service.js', 'text/javascript'],
+  '/rate': ['rate.html', 'text/html'], '/rate.js': ['rate.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/ui.js': ['ui.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
 const THEME_FILE = /^\/theme\/([a-z0-9][a-z0-9-]*\.(css|svg|woff2|png|json))$/i;
@@ -37,6 +40,8 @@ export function createApp(pool, config, log = console) {
   const section = (name) => async (r) => { const ctx = await person(r); if (!ctx.sections[name]) fail(403, 'SECTION_OFF'); return ctx; };
   const staff = section('internal');
   const outside = async (r) => { const ctx = await person(r); if (!ctx.sections.externalManual && !ctx.sections.externalAuto) fail(403, 'SECTION_OFF'); return ctx; }; // the cards serve both sides
+  // Ratings, complaints and numbers serve whichever sections a store uses.
+  const either = async (r) => { const ctx = await person(r); if (!Object.values(ctx.sections).some(Boolean)) fail(403, 'SECTION_OFF'); if (ctx.suspended) fail(403, 'TENANT_NOT_ACTIVE'); return ctx; };
   const byHand = section('externalManual');
   const automatic = section('externalAuto');
   const auto = createAutomatic(pool, config);
@@ -51,8 +56,8 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/config', open, () => ({ allowDemoLogin: config.allowDemoLogin, platformUrl: config.platformUrl || null }));
 
   // Staff: people of a store or of the platform
-  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null }));
-  on('GET', '/api/members', staff, ({ ctx }) => listMembers(pool, ctx));
+  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null, ratingLinks: Boolean(config.publicUrl) }));
+  on('GET', '/api/members', async (r) => { const ctx = await person(r); if (!Object.values(ctx.sections).some(Boolean)) fail(403, 'SECTION_OFF'); return ctx; }, ({ ctx }) => listMembers(pool, ctx));
   on('GET', '/api/conversations', staff, ({ ctx, query }) => listConversations(pool, ctx, query));
   on('POST', '/api/conversations', staff, ({ ctx, body }) => openConversation(pool, ctx, body));
   on('PATCH', '/api/conversations/:id', staff, ({ ctx, p, body }) => updateConversation(pool, ctx, p.id, body, config));
@@ -72,14 +77,29 @@ export function createApp(pool, config, log = console) {
   on('PUT', '/api/hours', staff, ({ ctx, body }) => setHours(pool, ctx, body));
   on('POST', '/api/devices', staff, ({ ctx, body }) => addDevice(pool, ctx, config, body));
   on('POST', '/api/devices/remove', staff, ({ ctx, body }) => removeDevice(pool, ctx, body));
-  on('GET', '/api/tickets', staff, ({ ctx, query }) => listTickets(pool, ctx, query));
-  on('POST', '/api/tickets', staff, ({ ctx, body }) => createTicket(pool, ctx, body));
-  on('PATCH', '/api/tickets/:id', staff, ({ ctx, p, body }) => moveTicket(pool, ctx, p.id, body));
+  on('POST', '/api/conversations/:id/rating', staff, ({ ctx, p, body }) => rate(pool, ctx, p.id, body, config));
+  on('POST', '/api/conversations/:id/rating-link', staff, ({ ctx, p }) => linkForConversation(pool, ctx, config, p.id));
   on('GET', '/api/knowledge', staff, ({ ctx }) => listArticles(pool, ctx));
   on('POST', '/api/knowledge', staff, ({ ctx, body }) => createArticle(pool, ctx, body));
   on('PATCH', '/api/knowledge/:id', staff, ({ ctx, p, body }) => setArticleStatus(pool, ctx, p.id, body));
   on('GET', '/api/admin/tenants', person, ({ ctx }) => listTenants(pool, ctx));
   on('POST', '/api/admin/tenants', person, ({ ctx, body }) => createTenant(pool, ctx, body));
+
+  // Customer service over both sections
+  on('GET', '/api/ratings', either, ({ ctx, query }) => listRatings(pool, ctx, query));
+  on('GET', '/api/ratings/stores', either, ({ ctx }) => listStores(pool, ctx));
+  on('POST', '/api/ratings/:id/reply', either, ({ ctx, p, body }) => replyToRating(pool, ctx, config, p.id, body));
+  on('POST', '/api/rating-links', either, ({ ctx, body }) => looseLink(pool, ctx, config, body));
+  on('GET', '/api/tickets', either, ({ ctx, query }) => listTickets(pool, ctx, query));
+  on('GET', '/api/tickets/:id', either, ({ ctx, p }) => readTicket(pool, ctx, p.id));
+  on('POST', '/api/tickets', either, ({ ctx, body }) => createTicket(pool, ctx, body, config));
+  on('PATCH', '/api/tickets/:id', either, ({ ctx, p, body }) => changeTicket(pool, ctx, p.id, body, config));
+  on('POST', '/api/tickets/:id/notes', either, ({ ctx, p, body }) => addNote(pool, ctx, p.id, body));
+  on('POST', '/api/tickets/:id/tell', either, ({ ctx, p, body }) => tellCustomer(pool, ctx, config, p.id, body));
+  on('GET', '/api/numbers', either, ({ ctx, query }) => numbers(pool, ctx, config, query));
+  // Whoever holds a rating link. The code travels in a header, so no log keeps it.
+  on('GET', '/api/rate', open, ({ req }) => readLink(pool, req.headers['x-rating-code']));
+  on('POST', '/api/rate', open, ({ req, body }) => rateByLink(pool, config, req.headers['x-rating-code'], body));
 
   // External section, by hand
   on('GET', '/api/external/apps', outside, () => external.apps());
@@ -119,7 +139,7 @@ export function createApp(pool, config, log = console) {
   on('POST', '/api/widget/messages', customer, (r) => { limited(r.ctx.conversationId); return sendMessage(pool, r.ctx, { conversationId: r.ctx.conversationId, body: r.body.body, pictureId: r.body.pictureId, idempotencyKey: key(r) }, config); });
   on('POST', '/api/widget/pictures', customer, (r) => { limited(r.ctx.conversationId); return addPicture(pool, r.ctx, r.ctx.conversationId, false, r.body); }, readPictureBody);
   on('GET', '/api/widget/pictures/:id', customer, ({ ctx, p }) => readPicture(pool, ctx, p.id));
-  on('POST', '/api/widget/rating', customer, ({ ctx, body }) => rate(pool, ctx, body));
+  on('POST', '/api/widget/rating', customer, ({ ctx, body }) => rate(pool, ctx, ctx.conversationId, body, config));
   on('POST', '/api/widget/read', customer, ({ ctx, body }) => markRead(pool, ctx, ctx.conversationId, body.seq));
   on('GET', '/api/widget/knowledge', customer, ({ ctx }) => listArticles(pool, ctx));
 
@@ -132,6 +152,8 @@ export function createApp(pool, config, log = console) {
   on('PUT', '/api/integration/tenants/:ref/channels/:app', platform, ({ p, body }) => auto.putChannel(p.ref, p.app, body));
   on('DELETE', '/api/integration/tenants/:ref/channels/:app', platform, ({ p }) => auto.removeChannel(p.ref, p.app));
   on('POST', '/api/integration/tenants/:ref/external-events', platform, ({ p, body }) => auto.report(p.ref, body));
+  on('POST', '/api/integration/tenants/:ref/rating-links', platform, ({ p, body }) => linkFromPlatform(pool, config, p.ref, body));
+  on('GET', '/api/integration/tenants/:ref/rating', platform, ({ p }) => publicScore(pool, p.ref));
   on('POST', '/api/integration/staff-sessions', platform, ({ body }) => staffSession(pool, body, config));
   on('POST', '/api/integration/customer-sessions', platform, ({ body }) => customerSession(pool, body, config));
 
@@ -213,7 +235,8 @@ const PAGE_RULES = "default-src 'self'; img-src 'self' blob:; style-src 'self' '
 async function page(res, [file, type]) {
   const data = await readFile(new URL(`../public/${file}`, import.meta.url));
   if (file === 'picture.js') res.setHeader('access-control-allow-origin', '*'); // the chat bubble loads it from the store's page
-  res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'content-security-policy': PAGE_RULES });
+  const rules = file === 'rate.html' ? PAGE_RULES.replace("img-src 'self'", "img-src 'self' https:") : PAGE_RULES; // the store's logo
+  res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'content-security-policy': rules });
   res.end(data);
 }
 // The look: a file of the platform's own theme folder, or the neutral one in public/theme when it has none.

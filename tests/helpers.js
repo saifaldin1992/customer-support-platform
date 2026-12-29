@@ -12,7 +12,7 @@ if (!base) throw new Error('Set TEST_DATABASE_URL to a Postgres server where the
 const at = (db) => { const u = new URL(base); u.pathname = `/${db}`; return u.href; };
 
 export const config = { jwtSecret: 'j'.repeat(32), widgetSecret: 'w'.repeat(32), integrationKey: 'i'.repeat(32), webhookUrl: '', webhookSecret: 's'.repeat(32), allowedOrigins: ['https://staff.example'],
-  allowDemoLogin: false, staffTokenTtlSec: 600, customerTokenTtlSec: 600, firstResponseMinutes: 5, resolutionMinutes: 240, customerMessagesPerMinute: 1000, apps: builtInApps, defaultCountryCode: '999', push: null, platformUrl: '', providers: buildProviders({}), channelSecret: 'c'.repeat(32) };
+  allowDemoLogin: false, staffTokenTtlSec: 600, customerTokenTtlSec: 600, firstResponseMinutes: 5, resolutionMinutes: 240, customerMessagesPerMinute: 1000, apps: builtInApps, defaultCountryCode: '999', push: null, platformUrl: '', publicUrl: 'https://service.example', providers: buildProviders({}), channelSecret: 'c'.repeat(32) };
 
 export async function start(overrides = {}) {
   const name = `support_test_${crypto.randomBytes(5).toString('hex')}`;

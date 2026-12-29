@@ -44,6 +44,9 @@ export function loadConfig(env = process.env) {
     if (!keysMatch(push)) throw new Error('PUSH_PUBLIC_KEY and PUSH_PRIVATE_KEY must be a pair (npm run push-keys)');
     if (!/^(mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/.test(push.subject)) throw new Error('PUSH_CONTACT must be mailto:... or https://...');
   }
+  config.publicUrl = (env.PUBLIC_URL || '').replace(/\/+$/, ''); // the service's own address, for links that customers open
+  if (config.publicUrl && !/^https?:\/\/[^\s?#]+$/.test(config.publicUrl)) throw new Error('PUBLIC_URL must be a web address');
+  if (config.publicUrl.startsWith('http://') && env.NODE_ENV === 'production') throw new Error('PUBLIC_URL must be https in production');
   config.themeDir = env.THEME_DIR || ''; // the platform's own look (docs/THEME.md)
   if (config.themeDir && !statSync(config.themeDir, { throwIfNoEntry: false })?.isDirectory()) throw new Error('THEME_DIR must be a folder');
   config.platformUrl = env.PLATFORM_URL || ''; // where people sign in again when their token ends

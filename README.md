@@ -27,6 +27,17 @@ Made for daily work:
 - **Phone notifications** for staff, without the text of the message. They go to whoever is responsible, and only to people who may open the conversation.
 - **Opening hours**: one automatic reply while the store is closed, and the night does not count as a late reply.
 - **Rating**: one question to the customer after a conversation is closed.
+- **Who else is here**: staff see a colleague who has the same chat open, and how far the customer has read.
+
+## Ratings, complaints and numbers
+
+One page for both sections, at `/ratings`, `/complaints` and `/numbers`.
+
+- **Two things are rated, and never mix**: a store, by its customer, and the platform's own service, by a merchant or a customer who talked with its team. A store does not see what was said about the platform's team.
+- **Rating link** (`PUBLIC_URL`): opens without signing in, works once, ends after 30 days, wears the store's colour, and shows nothing about the order or the customer. Staff send it from a chat or a customer's card, or it goes out by itself three hours after the delivery, to a customer who agreed.
+- **Ratings page**: the average, the comments, a reply. The platform's owner sees every store's score and words, not whose they are. Nobody can change a score, not even through the service: the database refuses.
+- **Complaints**: a number, one person responsible, a date and an outcome that is told to the customer. A rating of 1 or 2 opens one by itself.
+- **Numbers**: first reply, replies on time, how long a question takes, customers who came back, satisfaction. Minutes count only while the store is open.
 
 ## External, by hand
 

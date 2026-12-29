@@ -8,17 +8,12 @@
 <body>
 <p id="gate" class="page hidden" role="status"></p>
 <div id="app" class="app hidden">
-  <aside class="rail">
-    <img class="logo" src="./theme/logo.svg" alt="">
-    <a class="toInternal hidden" href="./"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#chat"/></svg>الداخلية</a>
-    <a href="./external" aria-current="page"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#outside"/></svg>الخارجية</a>
-    <button type="button" class="openSettings"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#settings"/></svg>الإعدادات</button>
-    <div class="who"><span class="letter"></span><b></b></div>
-  </aside>
+  <aside class="rail" id="rail"></aside>
   <section class="side">
     <header class="top">
       <div class="ln"><span class="letter" id="letter"></span><div><b id="tenant"></b><span id="meName"></span></div>
         <a id="toInternal" class="pill toInternal hidden" href="./">الداخلية</a>
+        <a class="round toService" href="./ratings" aria-label="التقييمات والشكاوى والأرقام"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#star"/></svg></a>
         <button type="button" id="settingsBtn" class="round openSettings" aria-label="الإعدادات"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#settings"/></svg></button></div>
       <div class="hd"><h1>الخارجية</h1><button type="button" id="addBtn" class="round add" aria-label="زبون جديد"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#plus"/></svg></button></div>
       <label class="find"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#search"/></svg><input id="q" type="search" placeholder="ابحث باسم أو هاتف أو رقم طلب" aria-label="بحث"></label>

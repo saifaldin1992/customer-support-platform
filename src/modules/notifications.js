@@ -8,8 +8,8 @@ const GRACE_SECONDS = 6; // long enough for an open inbox to mark the message as
 const MAX_ATTEMPTS = 5;
 
 export const queuePush = (client, config, job) => (config.push ? client.query(
-  `INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, contact_id, due_at) VALUES ($1,$2,$3,$4,$5,$6, now() + ${GRACE_SECONDS} * interval '1 second')`,
-  [job.tenantId, job.conversationId || null, job.seq || null, job.reason, job.actorId || null, job.contactId || null]) : null);
+  `INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, contact_id, ticket_id, due_at) VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ${GRACE_SECONDS} * interval '1 second')`,
+  [job.tenantId, job.conversationId || null, job.seq || null, job.reason, job.actorId || null, job.contactId || null, job.ticketId || null]) : null);
 
 // A browser has one address. Whoever is signed in on it now is who it belongs to: the previous person stops hearing there.
 export async function addDevice(pool, ctx, config, { endpoint, keys, hello }) {
@@ -52,6 +52,12 @@ async function prepare(pool, job) {
     const devices = await asSystem(pool, async (c) => (await c.query('SELECT id, endpoint, p256dh, auth FROM support.push_devices WHERE id = ANY($1::uuid[])', [job.device_ids])).rows);
     return { devices, payload: { title: 'الإشعارات تعمل هنا', body: 'ستصلك إشارة عند كل رسالة جديدة.', tag: 'hello' } };
   }
+  if (job.ticket_id) return asSystem(pool, async (c) => { // to the person responsible, and to the managers while there is none
+    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, k.number, k.assigned_to, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
+      JOIN support.tenants t ON t.id = d.tenant_id JOIN support.tickets k ON k.id = $1 AND k.tenant_id = t.id WHERE t.status = 'active' AND k.status NOT IN ('resolved','closed') AND d.user_id IS DISTINCT FROM $2::uuid
+        AND CASE WHEN k.assigned_to IS NULL THEN m.role IN ('owner','admin') ELSE d.user_id = k.assigned_to END AND ($3::uuid[] IS NULL OR d.id = ANY($3::uuid[]))`, [job.ticket_id, job.actor_id, job.device_ids]);
+    const k = rows[0]; return { devices: rows, payload: { title: k && (job.reason === 'ticket_late' ? `الشكوى ${k.number} تجاوزت موعدها` : k.assigned_to ? `أُسندت إليك الشكوى ${k.number}` : `شكوى جديدة رقم ${k.number}`), body: k?.store, tag: job.ticket_id, ticket: job.ticket_id } };
+  });
   if (job.reason === 'external') return asSystem(pool, async (c) => {
     const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, k.name, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
       JOIN support.tenants t ON t.id = d.tenant_id JOIN support.contacts k ON k.id = $1 AND k.tenant_id = t.id
@@ -78,15 +84,15 @@ export async function sendNotifications(pool, config, fetchFn = fetch) {
     'DELETE FROM support.push_jobs WHERE id IN (SELECT id FROM support.push_jobs WHERE due_at <= now() ORDER BY due_at, id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *')).rows);
   for (const job of jobs) {
     const { devices, payload } = await prepare(pool, job);
-    const topic = (job.conversation_id || job.contact_id)?.replaceAll('-', ''); // several waiting for one phone become the newest one
+    const topic = (job.conversation_id || job.contact_id || job.ticket_id)?.replaceAll('-', ''); // several waiting for one phone become the newest one
     const results = await Promise.all(devices.map((d) => sendPush(d, payload, config.push, topic, fetchFn)));
     const by = (what) => devices.filter((_, i) => results[i] === what).map((d) => d.id);
     const [gone, later] = [by('gone'), by('later')];
     await asSystem(pool, async (c) => {
       if (gone.length) await c.query('DELETE FROM support.push_devices WHERE id = ANY($1::uuid[])', [gone]);
       if (later.length && job.attempts + 1 < MAX_ATTEMPTS) await c.query(
-        "INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, contact_id, device_ids, attempts, due_at) VALUES ($1,$2,$3,$4,$5,$8,$6::uuid[],$7::int, now() + power(4, $7::int) * 5 * interval '1 second')",
-        [job.tenant_id, job.conversation_id, job.sequence_number, job.reason, job.actor_id, later, job.attempts + 1, job.contact_id]);
+        "INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, contact_id, ticket_id, device_ids, attempts, due_at) VALUES ($1,$2,$3,$4,$5,$8,$9,$6::uuid[],$7::int, now() + power(4, $7::int) * 5 * interval '1 second')",
+        [job.tenant_id, job.conversation_id, job.sequence_number, job.reason, job.actor_id, later, job.attempts + 1, job.contact_id, job.ticket_id]);
     });
   }
   return jobs.length;

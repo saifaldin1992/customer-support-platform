@@ -7,16 +7,19 @@
 import { withIdentity, asSystem, continueAsSystem, audit, emit } from '../db.js';
 import { fail } from '../errors.js';
 import { seal, unseal } from '../seal.js';
-import { readAll, fill, hasBlank, templateBody } from './ready_texts.js';
+import { readAll, fill, hasBlank, asksRating, templateBody } from './ready_texts.js';
+import { linkForContact } from './ratings.js';
+import { readHours, isOpen, nextOpening } from './hours.js';
 import { cleanJpeg } from './pictures.js';
 import { queuePush } from './notifications.js';
 
 const MAX_ATTEMPTS = 6;
+const RATING_AFTER_HOURS = 3; // long enough to open the parcel
 const STALE_HOURS = 12; // "your order is on the way" is wrong the next day
 const STOP = new Set(['توقف', 'توقفوا', 'ايقاف', 'اوقف الرسائل', 'اوقفوا الرسائل', 'stop', 'unsubscribe']);
 const bare = (s) => s.trim().toLowerCase().replace(/[إأآ]/g, 'ا').replace(/[\u064b-\u0652.!،]/g, '').trim();
 const RANK = { queued: 0, sending: 0, unknown: 0, accepted: 1, sent: 2, delivered: 3, read: 4 };
-const EXAMPLES = { customer_name: 'سارة', order_number: '1042', store_name: 'متجر الورد', total: '25,000', courier_name: 'علي', delivery_date: 'غداً', tracking_link: 'https://example.com/t/1042' };
+const EXAMPLES = { customer_name: 'سارة', order_number: '1042', store_name: 'متجر الورد', total: '25,000', courier_name: 'علي', delivery_date: 'غداً', tracking_link: 'https://example.com/t/1042', rating_link: 'https://example.com/rate#abcdefghijkmnpqrstuvwxyz' };
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
 const text = (v, code, max = 200) => { const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!s || s.length > max) fail(400, code); return s; };
 const isId = (v) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(v));
@@ -70,6 +73,7 @@ export function createAutomatic(pool, config) {
           const ready = (await readAll(client)).find((r) => r.id === input.readyTextId) || fail(404, 'READY_TEXT_NOT_FOUND');
           const t = await usable(client, ctx.tenantId, a.app, ready) || fail(409, 'TEMPLATE_NOT_APPROVED');
           const facts = { ...(m.context && (await client.query('SELECT facts FROM support.contact_contexts WHERE contact_id = $1 AND ref = $2', [contactId, m.context])).rows[0]?.facts), customer_name: contact.name, store_name: ctx.tenantName };
+          if (asksRating(ready.body)) { const link = await linkForContact(client, config, ctx.tenantId, contactId, m.context, ctx.userId); if (link.rated) fail(409, 'ALREADY_RATED'); facts.rating_link = link.url; }
           const filled = fill(ready.body, facts); if (filled.missing.length) fail(400, 'BLANK_LEFT');
           Object.assign(m, { kind: 'template', body: filled.text, template: t.id, values: valuesFor(t.body, facts) });
         } else {
@@ -188,7 +192,12 @@ export function createAutomatic(pool, config) {
       return { removed: gone };
     }),
     // "This happened to that order". Sends the store's text for it when everything allows, and otherwise says why not.
+    // A delivery is also the moment to ask for a rating, as its own message some hours later, when the store switched that on.
     async report(tenantRef, input, app = 'whatsapp') {
+      const done = await this.tell(tenantRef, input, app);
+      return input.event === 'delivered' ? { ...done, rating: await this.tell(tenantRef, { ...input, event: 'ask_rating' }, app) } : done;
+    },
+    async tell(tenantRef, input, app) {
       const [event, customerRef, contextRef] = [text(input.event, 'INVALID_EVENT', 50), text(input.customerRef, 'INVALID_CUSTOMER_REF'), text(input.contextRef, 'INVALID_CONTEXT')];
       return asSystem(pool, async (client) => {
         const tenant = (await client.query('SELECT id, name, status, external_auto_on FROM support.tenants WHERE external_ref = $1', [tenantRef])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
@@ -202,12 +211,19 @@ export function createAutomatic(pool, config) {
         const a = (await client.query('SELECT * FROM support.contact_accounts WHERE tenant_id = $1 AND contact_id = $2 AND app = $3 ORDER BY consent DESC NULLS LAST, created_at DESC LIMIT 1', [tenant.id, contact.id, app])).rows[0]; if (!a) return not('NO_ADDRESS');
         const facts = { ...(await client.query('SELECT facts FROM support.contact_contexts WHERE tenant_id = $1 AND contact_id = $2 AND ref = $3', [tenant.id, contact.id, contextRef])).rows[0]?.facts, customer_name: contact.name, store_name: tenant.name };
         const ready = (await readAll(client, 'external', tenant.id)).find((r) => r.key === event) || fail(400, 'UNKNOWN_EVENT');
+        // Asking for a rating waits until the customer has seen the order, and then for the store to be open.
+        let planned = new Date();
+        if (asksRating(ready.body)) {
+          if (!config.publicUrl) return not('RATING_LINKS_OFF');
+          const link = await linkForContact(client, config, tenant.id, contact.id, contextRef, null); if (link.rated) return not('ALREADY_RATED'); facts.rating_link = link.url;
+          const at = Date.now() + RATING_AFTER_HOURS * 3600000; const hours = await readHours(client, tenant.id); planned = new Date(!hours || isOpen(hours, at) ? at : nextOpening(hours, at) ?? at);
+        }
         const filled = fill(ready.body, facts); const t = await usable(client, tenant.id, app, ready);
         const why = askedToStop(a) || a.consent === false ? 'ASKED_TO_STOP' : a.consent !== true ? 'NO_CONSENT' : !t ? 'TEMPLATE_NOT_APPROVED' : filled.missing.length ? 'BLANK_LEFT' : await obstacle(client, tenant.id, app);
-        const { id } = (await client.query(`INSERT INTO support.external_messages (tenant_id, contact_id, account_id, app, direction, kind, body, template_id, template_values, context_ref, status, reason, idempotency_key)
-          VALUES ($1,$2,$3,$4,'out','template',$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [tenant.id, contact.id, a.id, app, filled.text, t?.id || null, t && !filled.missing.length ? JSON.stringify(valuesFor(t.body, facts)) : null, contextRef, why ? 'held' : 'queued', why, key])).rows[0];
+        const { id } = (await client.query(`INSERT INTO support.external_messages (tenant_id, contact_id, account_id, app, direction, kind, body, template_id, template_values, context_ref, status, reason, idempotency_key, planned_at, due_at)
+          VALUES ($1,$2,$3,$4,'out','template',$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING id`, [tenant.id, contact.id, a.id, app, filled.text, t?.id || null, t && !filled.missing.length ? JSON.stringify(valuesFor(t.body, facts)) : null, contextRef, why ? 'held' : 'queued', why, key, planned])).rows[0];
         await client.query('UPDATE support.contacts SET updated_at = now() WHERE id = $1', [contact.id]);
-        return why ? { ...not(why), messageId: id } : { sent: true, messageId: id };
+        return why ? { ...not(why), messageId: id } : { sent: true, messageId: id, ...(planned > new Date() && { planned }) };
       });
     },
 
@@ -237,7 +253,7 @@ export function createAutomatic(pool, config) {
       const jobs = await asSystem(pool, async (client) => (await client.query(
         `WITH next AS (SELECT m.tenant_id, m.id FROM support.external_messages m
              WHERE m.status = 'queued' AND m.due_at <= now() AND NOT EXISTS (SELECT 1 FROM support.external_messages o WHERE o.tenant_id = m.tenant_id AND o.contact_id = m.contact_id
-               AND o.status IN ('queued','sending') AND (o.created_at, o.id) < (m.created_at, m.id)) -- one after another to the same person
+               AND o.status IN ('queued','sending') AND o.planned_at <= now() AND (o.created_at, o.id) < (m.created_at, m.id)) -- one after another to the same person
              ORDER BY m.due_at LIMIT 20 FOR UPDATE SKIP LOCKED)
          UPDATE support.external_messages m SET status = 'sending', attempts = attempts + 1, due_at = now() FROM next WHERE m.tenant_id = next.tenant_id AND m.id = next.id RETURNING m.*`)).rows);
       await Promise.all(jobs.map((m) => deliver(m)));
@@ -291,7 +307,7 @@ export function createAutomatic(pool, config) {
       a: (await client.query('SELECT * FROM support.contact_accounts WHERE tenant_id = $1 AND id = $2', [m.tenant_id, m.account_id])).rows[0], t: m.template_id && (await client.query('SELECT * FROM support.templates WHERE tenant_id = $1 AND id = $2', [m.tenant_id, m.template_id])).rows[0] }));
     const provider = providers.get(now.channel?.provider);
     const why = !now.on ? 'SECTION_OFF' : !provider ? 'NO_CHANNEL' : now.channel.stopped_reason ? 'CHANNEL_STOPPED' : !now.a ? 'NO_ADDRESS' : askedToStop(now.a) || (now.t && now.a.consent !== true) ? 'ASKED_TO_STOP'
-      : now.t && (now.t.status !== 'approved' || now.t.category !== 'utility') ? 'TEMPLATE_NOT_APPROVED' : Date.now() - m.created_at > STALE_HOURS * 3600000 ? 'TOO_LATE' : !now.t && !(windowEnds(provider, now.a.last_in_at) > new Date()) ? 'WINDOW_CLOSED' : null;
+      : now.t && (now.t.status !== 'approved' || now.t.category !== 'utility') ? 'TEMPLATE_NOT_APPROVED' : Date.now() - m.planned_at > STALE_HOURS * 3600000 ? 'TOO_LATE' : !now.t && !(windowEnds(provider, now.a.last_in_at) > new Date()) ? 'WINDOW_CLOSED' : null;
     if (why) return finish('held', why);
     let r;
     try { r = await provider.send(open(now.channel), { id: m.id, address: now.a.address, userRef: now.a.user_ref, text: m.body, template: now.t && { name: now.t.name, language: now.t.language, values: m.template_values || [] } }); }

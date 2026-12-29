@@ -19,6 +19,9 @@ export async function putTenant(pool, ref, input) {
   if (!['active', 'suspended', 'archived'].includes(status)) fail(400, 'INVALID_STATUS');
   const on = (v) => (v === undefined || typeof v === 'boolean' ? v ?? null : fail(400, 'INVALID_SECTION'));
   const [internal, externalManual, externalAuto] = [on(input.sections?.internal), on(input.sections?.externalManual), on(input.sections?.externalAuto)]; // left out: stays as it is
+  // The store's own colour and logo, for the pages its customers open. Left out: stays. null: taken off.
+  const brand = input.brand || {}; const { color, logo } = brand;
+  if (color && !/^#[0-9a-f]{6}$/i.test(color)) fail(400, 'INVALID_COLOR'); if (logo && !(/^https:\/\/\S+$/.test(logo) && logo.length <= 500)) fail(400, 'INVALID_LOGO');
   return asSystem(pool, async (c) => {
     const slug = `t-${crypto.createHash('sha256').update(ref).digest('hex').slice(0, 16)}`;
     const t = (await c.query(
@@ -26,6 +29,7 @@ export async function putTenant(pool, ref, input) {
        ON CONFLICT (external_ref) DO UPDATE SET name = excluded.name, status = excluded.status, internal_on = coalesce($6::boolean, t.internal_on),
          external_manual_on = coalesce($7::boolean, t.external_manual_on), external_auto_on = coalesce($8::boolean, t.external_auto_on), updated_at = now() WHERE t.type = excluded.type
        RETURNING id, name, type, status, internal_on, external_manual_on, external_auto_on`, [ref, slug, name, type, status, internal, externalManual, externalAuto])).rows[0] || fail(409, 'TYPE_CANNOT_CHANGE');
+    if (color !== undefined || logo !== undefined) await c.query('UPDATE support.tenants SET brand_color = CASE WHEN $2 THEN $3 ELSE brand_color END, logo_url = CASE WHEN $4 THEN $5 ELSE logo_url END WHERE id = $1', [t.id, color !== undefined, color || null, logo !== undefined, logo || null]);
     await audit(c, actor, t.id, 'tenant.put', 'tenant', t.id, null, { name, type, status });
     return { tenantId: t.id, ref, name: t.name, type: t.type, status: t.status, sections: { internal: t.internal_on, externalManual: t.external_manual_on, externalAuto: t.external_auto_on } };
   });

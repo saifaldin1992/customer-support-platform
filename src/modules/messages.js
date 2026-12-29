@@ -1,8 +1,8 @@
 // Sending and reading messages. One transaction holds the message, its event and its audit line.
 import { withIdentity, continueAsSystem, audit, emit } from '../db.js';
-import { readHours, isOpen, nextOpening, addOpenMinutes, AWAY_TEXT } from './hours.js';
+import { readHours, isOpen, nextOpening, addOpenMinutes, openMinutes, AWAY_TEXT } from './hours.js';
 import { queuePush } from './notifications.js';
-import { shouldAsk } from './ratings.js';
+import { nextQuestion } from './ratings.js';
 import { fail } from '../errors.js';
 
 const sideName = { customer: 'customer', member: 'store', platform: 'platform' };
@@ -59,6 +59,9 @@ export async function sendMessage(pool, ctx, input, config) {
        WHERE id = $1`,
       [input.conversationId, seq, reopened, startClock, firstReply, addOpenMinutes(hours, now, config.firstResponseMinutes), addOpenMinutes(hours, now, config.resolutionMinutes)]);
 
+    if (startClock) await client.query('INSERT INTO support.conversation_rounds (tenant_id, conversation_id, n) SELECT $1, $2, coalesce(max(n), 0) + 1 FROM support.conversation_rounds WHERE tenant_id = $1 AND conversation_id = $2', [conv.tenant_id, input.conversationId]);
+    if (firstReply) await answered(client, conv, input.conversationId, ctx, now);
+
     // The event carries no text: the host platform learns that something arrived and fetches it with its own rights.
     await emit(client, conv.tenant_id, 'message.created', { conversationId: input.conversationId, messageId, sequenceNumber: seq, kind: conv.kind, senderSide, senderId: ctx.userId || null, visibility, hasPicture: pictureId !== null });
     if (visibility === 'public') await queuePush(client, config, { tenantId: conv.tenant_id, conversationId: input.conversationId, seq, reason: 'message', actorId: ctx.userId });
@@ -66,6 +69,13 @@ export async function sendMessage(pool, ctx, input, config) {
     if (hours && !isOpen(hours, now)) await replyAway(client, conv, input.conversationId, seq, hours, now, ctx.tenantName);
     return { messageId, sequenceNumber: seq, deduped: false };
   });
+}
+
+// The numbers page counts the first reply of each round, in open minutes (006_service.sql).
+async function answered(client, conv, conversationId, ctx, now) {
+  const r = (await client.query('SELECT n, started_at FROM support.conversation_rounds WHERE tenant_id = $1 AND conversation_id = $2 AND replied_at IS NULL ORDER BY n DESC LIMIT 1', [conv.tenant_id, conversationId])).rows[0];
+  if (r) await client.query('UPDATE support.conversation_rounds SET replied_at = now(), replied_by = $4, reply_minutes = $5 WHERE tenant_id = $1 AND conversation_id = $2 AND n = $3',
+    [conv.tenant_id, conversationId, r.n, ctx.side === 'member' ? ctx.userId : null, openMinutes(await readHours(client, conv.tenant_id), r.started_at.getTime(), now)]);
 }
 
 // Once per closed stretch, and not while someone of the store is answering anyway. It does not count as a reply.
@@ -82,7 +92,7 @@ export async function listMessages(pool, ctx, conversationId, { after, before, l
   const n = Math.min(Math.max(Number(limit) || 50, 1), 100);
   const cursor = (v) => (v === null || v === undefined || v === '' ? null : /^\d{1,15}$/.test(v) ? v : fail(400, 'INVALID_CURSOR'));
   const [from, to] = [cursor(after), cursor(before)];
-  return withIdentity(pool, ctx, async (client) => {
+  const page = await withIdentity(pool, ctx, async (client) => {
     const conv = (await client.query('SELECT tenant_id, kind, status FROM support.conversations WHERE id = $1', [conversationId])).rows[0];
     if (!conv) fail(404, 'CONVERSATION_NOT_FOUND');
     const { rows } = await client.query(
@@ -92,8 +102,10 @@ export async function listMessages(pool, ctx, conversationId, { after, before, l
        ORDER BY sequence_number ${from === null ? 'DESC' : 'ASC'} LIMIT ${n}`,
       [conv.tenant_id, conversationId, from, to]);
     if (from === null) rows.reverse();
+    const staff = ctx.side !== 'customer';
     return {
-      status: conv.status, ...(ctx.side === 'customer' && { askRating: await shouldAsk(client, conversationId) }),
+      status: conv.status, asks: conv.status === 'closed' && (staff ? ctx.side === 'member' && ctx.role !== 'viewer' && conv.kind === 'support' : conv.kind === 'customer'),
+      ...(staff && { alsoHere: await alsoHere(client, ctx, conv.tenant_id, conversationId), readSeq: await othersRead(client, conv, conversationId, ctx) }),
       messages: rows.map((m) => ({
         id: m.id, sequenceNumber: Number(m.sequence_number), senderSide: m.sender_side,
         // A customer sees the store's name, not the person's.
@@ -103,7 +115,17 @@ export async function listMessages(pool, ctx, conversationId, { after, before, l
       })),
     };
   });
+  const { asks, ...rest } = page;
+  return { ...rest, question: asks ? await nextQuestion(pool, conversationId, ctx.side) : null };
 }
+// Colleagues of the same side who have this conversation open at this moment, so two people do not answer one customer.
+async function alsoHere(client, ctx, tenantId, conversationId) {
+  await client.query(`INSERT INTO support.conversation_viewers AS v (tenant_id, conversation_id, user_id, user_name, side) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (tenant_id, conversation_id, user_id) DO UPDATE SET seen_at = now(), user_name = excluded.user_name WHERE v.seen_at < now() - interval '4 seconds'`, [tenantId, conversationId, ctx.userId, ctx.userName, ctx.side]);
+  return (await client.query("SELECT user_name FROM support.conversation_viewers WHERE tenant_id = $1 AND conversation_id = $2 AND user_id <> $3 AND side = $4 AND seen_at > now() - interval '14 seconds' ORDER BY user_name LIMIT 5", [tenantId, conversationId, ctx.userId, ctx.side])).rows.map((r) => r.user_name);
+}
+// How far the other end has read: the customer in a customer's chat, anyone else elsewhere.
+const othersRead = async (client, conv, conversationId, ctx) => Number((await client.query('SELECT support.read_by_others($1, $2, $3) AS n', [conv.tenant_id, conversationId, conv.kind === 'customer' ? 'customer' : ctx.userId])).rows[0].n);
 
 export async function markRead(pool, ctx, conversationId, seq) {
   if (!Number.isSafeInteger(seq) || seq < 0) fail(400, 'INVALID_CURSOR');
