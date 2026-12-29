@@ -1,24 +1,53 @@
 // Customer chat bubble. On any page: <script src="https://YOUR-SERVICE/widget.js" defer></script> then
-//   SupportChat.open({ token, title })   token comes from the store's own server (POST /api/integration/customer-sessions)
+//   SupportChat.open({ token, name, color, logo })   token comes from the store's own server (POST /api/integration/customer-sessions)
+// name, color and logo are the store's own and optional.
 // getToken, when given, is called for a fresh token once the old one expires.
 (() => {
   const service = new URL('.', document.currentScript.src).href;
-  const css = `:host{all:initial}*{box-sizing:border-box;font-family:system-ui,sans-serif}.b{position:fixed;bottom:20px;inset-inline-end:20px;width:60px;height:60px;border-radius:50%;background:#111827;color:#fff;border:0;font-size:24px;cursor:pointer;z-index:2147483000}
-.n{position:absolute;top:-2px;inset-inline-end:-2px;background:#dc2626;border-radius:99px;font-size:13px;min-width:22px;padding:2px 6px}.p{position:fixed;bottom:92px;inset-inline-end:20px;width:360px;max-width:calc(100vw - 24px);height:480px;max-height:calc(100dvh - 110px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.15);z-index:2147483000;color:#111827}
-[hidden]{display:none!important}.h{background:#111827;color:#fff;padding:14px;font-weight:700}.m{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}.x{background:#f3f4f6;padding:8px 12px;border-radius:12px;max-width:85%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}.x.me{background:#111827;color:#fff;align-self:flex-end}.x small{display:block;opacity:.7;font-size:12px}
-.s{padding:4px 12px;font-size:13px;color:#991b1b}form{display:flex;gap:8px;padding:10px;border-top:1px solid #e5e7eb}textarea{flex:1;height:44px;padding:10px;border:1px solid #d1d5db;border-radius:10px;resize:none;font-size:16px}.i{padding:0;border:0;background:none;display:block;margin:4px 0;width:200px;cursor:pointer}.i img{display:block;width:100%;height:100%;object-fit:cover;border-radius:10px;background:#e5e7eb}.z{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;border:0;padding:12px;z-index:2147483001;cursor:pointer}.z img{max-width:100%;max-height:100%}
-.a{display:flex;gap:10px;align-items:center;padding:8px 12px 0}.a img{height:56px;border-radius:8px}.a button,.q button{background:#f3f4f6;color:#111827;border:0;border-radius:10px;min-height:40px;padding:0 12px;font-size:15px;cursor:pointer}.q{border-top:1px solid #e5e7eb;padding:12px;text-align:center}.q div{display:flex;gap:6px;justify-content:center;margin-top:8px}.q button{min-width:44px;min-height:44px}.q button.on{background:#111827;color:#fff}.q input{width:100%;min-height:44px;border:1px solid #d1d5db;border-radius:10px;padding:10px;margin-top:8px;font-size:16px}form .c{background:#f3f4f6;color:#111827;font-size:15px}
-form button{padding:0 14px;min-height:44px;background:#111827;color:#fff;border:0;border-radius:10px;font-size:16px}`;
+  // The look is the theme's (theme/theme.css). A store's own colour, when given, takes the place of the main one.
+  const css = `:host{all:initial;display:block;font:400 14px/1.6 var(--font-text);color:var(--ink)}*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+.ic{width:20px;height:20px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;--live:var(--live-icon)}
+button{font:600 14px/1.4 var(--font-text);min-height:44px;padding:0 12px;border:0;border-radius:var(--r-2);background:var(--fill);color:var(--ink);cursor:pointer}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.b{position:fixed;bottom:20px;inset-inline-end:20px;width:60px;height:60px;padding:0;border-radius:50%;background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-3);display:grid;place-items:center;z-index:2147483000}.b .ic{width:28px;height:28px}
+.n{position:absolute;top:-2px;inset-inline-end:-2px;min-width:22px;padding:0 6px;border-radius:11px;background:var(--bad);color:#fff;font-size:12px;line-height:22px}
+.p{position:fixed;bottom:92px;inset-inline-end:20px;width:380px;height:560px;max-height:calc(100dvh - 112px);background:var(--ground);border-radius:var(--r-4);display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--shadow-3);z-index:2147483001}
+.h{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 16px}.h div{flex:1}.h b,.h span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.h b{font:800 20px/1.3 var(--font-head)}.h span{font-size:12px;color:var(--ink-2)}
+.h .l{width:40px;height:40px;flex:none;border-radius:var(--r-2);display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font:800 20px/1 var(--font-head);object-fit:cover}.h button{width:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
+.m{flex:1;overflow:auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:8px}.d{align-self:center;color:var(--ink-2);font-size:12px}
+.x{max-width:82%;padding:10px 14px;border-radius:var(--r-3);background:var(--surface);box-shadow:var(--shadow-1);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}.x.me{background:var(--accent);color:var(--on-accent);box-shadow:none;align-self:flex-start}.x small{display:block;font-size:12px;opacity:.85}
+.s{margin:0 16px 8px;padding:10px 12px;border-radius:var(--r-2);background:var(--warn-0);color:var(--warn)}
+form{display:flex;gap:8px;padding:0 16px max(16px,env(safe-area-inset-bottom));align-items:end}textarea,input{font:400 16px/1.5 var(--font-text);color:var(--ink);background:var(--surface);border:0;border-radius:var(--r-2)}textarea{flex:1;height:48px;padding:12px;resize:none}textarea:focus,input:focus{outline:0;box-shadow:inset 0 0 0 2px var(--accent)}::placeholder{color:var(--ink-2);opacity:.85}
+form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-accent);font:800 16px/1 var(--font-head)}form .c{width:48px;min-height:48px;padding:0;display:grid;place-items:center;background:var(--surface);flex:none}
+.i{display:block;width:210px;max-width:100%;min-height:0;padding:0;margin:4px 0;background:var(--fill);border-radius:var(--r-1);overflow:hidden}.i img{display:block;width:100%;height:100%;object-fit:cover}
+.z{position:fixed;inset:0;border-radius:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:12px;z-index:2147483002}.z img{max-width:100%;max-height:100%}
+.a{display:flex;gap:12px;align-items:center;padding:0 16px 8px}.a img{height:56px;border-radius:var(--r-1)}
+.q{margin:0 16px 12px;padding:16px;border-radius:var(--r-3);background:var(--surface);box-shadow:var(--shadow-1);text-align:center}.q div{display:flex;gap:8px;justify-content:center;margin-top:12px}.q button{min-width:44px;font-size:16px}.q button.on,.q .g{background:var(--accent);color:var(--on-accent)}.q input{width:100%;min-height:48px;padding:0 12px;margin-top:12px;background:var(--fill)}
+@media(max-width:480px){.p{inset:auto 0 0 0;width:auto;height:88dvh;max-height:88dvh;border-radius:var(--r-4) var(--r-4) 0 0}}`;
   const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  window.SupportChat = { open({ token, getToken, title = 'راسل المتجر', dir = 'rtl', expanded = false }) {
+  // Icons are drawn from the theme's file, kept in memory: a page on another address cannot point into it.
+  let drawings; const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true');
+    (drawings ||= fetch(`${service}theme/icons.svg`).then((x) => x.text()).then((t) => new DOMParser().parseFromString(t, 'image/svg+xml'))).then((d) => { const from = d.getElementById(name); if (!from) return; s.setAttribute('viewBox', from.getAttribute('viewBox')); s.append(...[...from.childNodes].map((n) => document.importNode(n, true))); }).catch(() => {}); return s; };
+  // Text on the store's colour must stay easy to read: white, or dark, or the colour a little darker until white works.
+  function readable(color) {
+    const c = document.createElement('canvas').getContext('2d'); c.fillStyle = '#000'; c.fillStyle = color; const first = c.fillStyle; c.fillStyle = '#fff'; c.fillStyle = color; if (c.fillStyle !== first || !/^#/.test(first)) return null; // not a plain colour
+    let rgb = [1, 3, 5].map((k) => parseInt(first.slice(k, k + 2), 16)); const light = (v) => { const [a, b, d] = v.map((n) => { const x = n / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * a + 0.7152 * b + 0.0722 * d; };
+    if (1.05 / (light(rgb) + 0.05) < 4.5 && (light(rgb) + 0.05) / (light([11, 16, 32]) + 0.05) >= 4.5) return [first, '#0b1020'];
+    while (1.05 / (light(rgb) + 0.05) < 4.5) rgb = rgb.map((n) => Math.floor(n * 0.98)); return [`rgb(${rgb})`, '#fff'];
+  }
+  const WHERE = 'ar-IQ-u-nu-latn'; const clock = (d) => new Intl.DateTimeFormat(WHERE, { hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(new Date(d)).map((p) => (p.type === 'dayPeriod' ? { ص: 'صباحاً', م: 'مساءً' }[p.value] || p.value : p.value)).join('');
+  const dayName = (d) => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return n === 0 ? 'اليوم' : n === 1 ? 'أمس' : new Date(d).toLocaleDateString(WHERE, { day: 'numeric', month: 'long' }); };
+  window.SupportChat = { open({ token, getToken, title = 'راسل المتجر', name = '', color, logo, dir = 'rtl', expanded = false }) {
     const host = el('div', { dir }); const root = host.attachShadow({ mode: 'open' });
-    const badge = el('span', { className: 'n', hidden: true }); const bubble = el('button', { className: 'b', ariaLabel: title }, '💬', badge);
+    const own = color && readable(color); if (own) { host.style.setProperty('--accent', own[0]); host.style.setProperty('--on-accent', own[1]); host.style.setProperty('--live-icon', 'currentColor'); }
+    if (!document.querySelector('link[data-support-chat]')) { const f = el('link', { rel: 'stylesheet', href: `${service}theme/fonts.css` }); f.dataset.supportChat = ''; document.head.append(f); } // typefaces only work from the page itself
+    const badge = el('span', { className: 'n', hidden: true }); const bubble = el('button', { className: 'b', ariaLabel: title }, icon('chat'), badge);
     const list = el('div', { className: 'm' }); list.setAttribute('aria-live', 'polite'); const state = el('div', { className: 's', hidden: true }); state.setAttribute('role', 'status');
-    const text = el('textarea', { maxLength: 5000, placeholder: 'اكتب رسالتك', ariaLabel: 'رسالتك' }); const file = el('input', { type: 'file', accept: 'image/*', hidden: true }); const add = el('button', { type: 'button', className: 'c', onclick: () => file.click() }, 'صورة');
-    const form = el('form', {}, add, file, text, el('button', {}, 'إرسال')); const thumb = el('img', { alt: 'الصورة التي سترسلها' }); const strip = el('div', { className: 'a', hidden: true }, thumb, el('button', { type: 'button', onclick: () => attach(null) }, 'أزل الصورة')); const ask = el('div', { className: 'q', hidden: true });
-    const panel = el('div', { className: 'p', hidden: !expanded }, el('div', { className: 'h' }, title), list, ask, state, strip, form);
-    root.append(el('style', {}, css), panel, bubble); document.body.append(host);
-    let last = 0, unread = 0, pending = null, picture = null, asking = false, timer, busy = false, stopped = false;
+    const text = el('textarea', { maxLength: 5000, placeholder: 'اكتب رسالتك', ariaLabel: 'رسالتك' }); const file = el('input', { type: 'file', accept: 'image/*', hidden: true }); const add = el('button', { type: 'button', className: 'c', ariaLabel: 'صورة', onclick: () => file.click() }, icon('photo'));
+    const form = el('form', {}, add, file, text, el('button', { className: 'g' }, 'أرسل')); const thumb = el('img', { alt: 'الصورة التي سترسلها' }); const strip = el('div', { className: 'a', hidden: true }, thumb, el('button', { type: 'button', onclick: () => attach(null) }, 'أزل الصورة')); const ask = el('div', { className: 'q', hidden: true });
+    const letter = [...name.replace(/^(متجر|شركة)\s+/, '').trim()][0];
+    const panel = el('div', { className: 'p', hidden: !expanded }, el('div', { className: 'h' }, ...(logo ? [el('img', { className: 'l', src: logo, alt: '' })] : letter ? [el('span', { className: 'l' }, letter)] : []), el('div', {}, el('b', {}, name || title), ...(name ? [el('span', {}, 'يجيبك المتجر هنا')] : [])), el('button', { type: 'button', ariaLabel: 'إغلاق', onclick: () => bubble.click() }, icon('close'))), list, ask, state, strip, form);
+    root.append(el('link', { rel: 'stylesheet', href: `${service}theme/theme.css` }), el('style', {}, css), panel, bubble); document.body.append(host);
+    let day = '', last = 0, unread = 0, pending = null, picture = null, asking = false, timer, busy = false, stopped = false;
     const say = (t) => { state.textContent = t || ''; state.hidden = !t; };
     async function call(path, body, key, retried) {
       const res = await fetch(service + path, { method: body ? 'POST' : 'GET', body: body instanceof Blob ? body : body && JSON.stringify(body), headers: { 'content-type': body instanceof Blob ? body.type : 'application/json', 'x-widget-token': token, ...(key && { 'idempotency-key': key }) } });
@@ -35,7 +64,7 @@ form button{padding:0 14px;min-height:44px;background:#111827;color:#fff;border:
     }
     function question(on) { // once, after the store closes the chat
       if (on === asking) return; asking = on; ask.hidden = !on; if (!on) return;
-      let score = 0; const words = el('input', { maxLength: 500, placeholder: 'تريد أن تضيف شيئاً؟ (اختياري)', ariaLabel: 'تعليقك', hidden: true }); const done = el('button', { type: 'button', hidden: true }, 'أرسل التقييم');
+      let score = 0; const words = el('input', { maxLength: 500, placeholder: 'تريد أن تضيف شيئاً؟ (اختياري)', ariaLabel: 'تعليقك', hidden: true }); const done = el('button', { type: 'button', className: 'g', hidden: true }, 'أرسل التقييم');
       const marks = [1, 2, 3, 4, 5].map((n) => el('button', { type: 'button', ariaLabel: `${n} من 5`, onclick: () => { score = n; marks.forEach((m, i) => m.classList.toggle('on', i + 1 === n)); words.hidden = done.hidden = false; } }, String(n)));
       done.onclick = async () => { try { await call('api/widget/rating', { score, comment: words.value }); ask.replaceChildren('شكراً لك.'); } catch { say('لم يصل تقييمك. حاول مرة ثانية.'); } };
       ask.replaceChildren('كيف كانت خدمتنا؟ 5 تعني ممتازة.', el('div', {}, ...marks), words, el('div', {}, done));
@@ -44,7 +73,7 @@ form button{padding:0 14px;min-height:44px;background:#111827;color:#fff;border:
       if (busy) return; busy = true;
       try {
         const { messages, askRating } = await call(`api/widget/messages?limit=100${last ? `&after=${last}` : ''}`); const fresh = messages.filter((m) => m.sequenceNumber > last);
-        for (const m of fresh) { last = m.sequenceNumber; if (!m.mine && panel.hidden) unread++; list.append(el('div', { className: `x${m.mine ? ' me' : ''}` }, ...(m.mine ? [] : [el('small', {}, m.senderName)]), ...(m.picture ? [photo(m.picture)] : []), m.body)); }
+        for (const m of fresh) { last = m.sequenceNumber; if (!m.mine && panel.hidden) unread++; const on = dayName(m.createdAt); if (on !== day) { day = on; list.append(el('span', { className: 'd' }, on)); } list.append(el('div', { className: `x${m.mine ? ' me' : ''}` }, ...(m.mine ? [] : [el('small', {}, m.senderName)]), ...(m.picture ? [photo(m.picture)] : []), m.body, el('small', {}, clock(m.createdAt)))); }
         if (askRating || !ask.textContent.startsWith('شكراً')) question(askRating); if (fresh.some((m) => m.mine)) question(false);
         if (fresh.length) { list.scrollTop = list.scrollHeight; if (!panel.hidden) call('api/widget/read', { seq: last }).catch(() => {}); }
         badge.textContent = unread; badge.hidden = !unread; if (!pending) say('');
@@ -57,7 +86,7 @@ form button{padding:0 14px;min-height:44px;background:#111827;color:#fff;border:
       try { 
         if (pending.picture && !pending.pictureId) pending.pictureId = (await call('api/widget/pictures', pending.picture)).pictureId;
         await call('api/widget/messages', { body, pictureId: pending.pictureId }, pending.key); pending = null; text.value = ''; attach(null); say(''); await load(); }
-      catch (err) { say(err.status === 429 ? 'أرسلت رسائل كثيرة. انتظر دقيقة ثم أرسل.' : 'لم تصل رسالتك. اضغط إرسال مرة ثانية.'); } finally { form.busy = false; }
+      catch (err) { say(err.status === 429 ? 'أرسلت رسائل كثيرة. انتظر دقيقة ثم أرسل.' : 'لم تصل رسالتك. اضغط أرسل مرة ثانية.'); } finally { form.busy = false; }
     };
     return { close() { stopped = true; clearTimeout(timer); host.remove(); } };
   } };

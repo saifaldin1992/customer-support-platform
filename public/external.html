@@ -1,23 +1,37 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>الخارجية</title><link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>الخارجية</title><meta name="theme-color" content="#1f2937"><link rel="icon" href="./theme/icon-192.png">
+<link rel="stylesheet" href="./theme/fonts.css"><link rel="stylesheet" href="./theme/theme.css"><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <p id="gate" class="page hidden" role="status"></p>
 <div id="app" class="app hidden">
+  <aside class="rail">
+    <img class="logo" src="./theme/logo.svg" alt="">
+    <a class="toInternal hidden" href="./"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#chat"/></svg>الداخلية</a>
+    <a href="./external" aria-current="page"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#outside"/></svg>الخارجية</a>
+    <button type="button" class="openSettings"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#settings"/></svg>الإعدادات</button>
+    <div class="who"><span class="letter"></span><b></b></div>
+  </aside>
   <section class="side">
-    <div class="head"><b>الخارجية</b><a id="toInternal" class="hidden" href="./">الداخلية</a><button id="settingsBtn" aria-label="الإعدادات">⚙</button><button id="addBtn" aria-label="زبون جديد">+</button></div>
-    <div class="search"><input id="q" type="search" placeholder="ابحث باسم أو هاتف أو رقم طلب" aria-label="بحث"></div>
+    <header class="top">
+      <div class="ln"><span class="letter" id="letter"></span><div><b id="tenant"></b><span id="meName"></span></div>
+        <a id="toInternal" class="pill toInternal hidden" href="./">الداخلية</a>
+        <button type="button" id="settingsBtn" class="round openSettings" aria-label="الإعدادات"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#settings"/></svg></button></div>
+      <div class="hd"><h1>الخارجية</h1><button type="button" id="addBtn" class="round add" aria-label="زبون جديد"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#plus"/></svg></button></div>
+      <label class="find"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#search"/></svg><input id="q" type="search" placeholder="ابحث باسم أو هاتف أو رقم طلب" aria-label="بحث"></label>
+    </header>
     <div class="list" id="list"></div>
   </section>
   <section class="chat">
-    <div class="head"><button id="back" aria-label="رجوع">→</button><b id="title">اختر زبوناً</b><button id="moreBtn" class="hidden" aria-label="خيارات البطاقة">⋯</button></div>
+    <header class="top"><div class="ln"><button type="button" id="back" class="round" aria-label="رجوع"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#back"/></svg></button><div><b>الخارجية</b></div></div>
+      <div class="hd"><h1 id="title">اختر زبوناً</h1><button type="button" id="moreBtn" class="round hidden" aria-label="خيارات البطاقة"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#more"/></svg></button></div></header>
     <div class="scroll" id="card"></div>
   </section>
 </div>
-<dialog id="viewer" aria-label="الصورة"><img alt="الصورة بحجمها"><button class="plain">إغلاق</button></dialog>
+<dialog id="viewer" aria-label="الصورة"><img alt="الصورة بحجمها"><button class="quiet">إغلاق</button></dialog>
 <dialog id="dialog"><div class="page" id="dialogBody"></div></dialog>
 <script type="module" src="./external.js"></script>
 </body>

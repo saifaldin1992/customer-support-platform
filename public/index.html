@@ -1,48 +1,62 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>الداخلية</title><meta name="theme-color" content="#111827">
-<link rel="manifest" href="./manifest.json"><link rel="icon" href="./icon-192.png"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>الداخلية</title><meta name="theme-color" content="#1f2937">
+<link rel="manifest" href="./theme/manifest.json"><link rel="icon" href="./theme/icon-192.png"><link rel="apple-touch-icon" href="./theme/icon-192.png">
+<link rel="stylesheet" href="./theme/fonts.css"><link rel="stylesheet" href="./theme/theme.css"><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <div id="signin" class="page hidden">
   <h1>الداخلية</h1>
   <p id="signinText">افتح الرسائل من منصتك.</p>
   <p><a id="toPlatform" class="button hidden">افتح منصتك</a></p>
-  <div id="demo" class="card hidden"><b>دخول تجريبي للتطوير فقط</b>
-    <label for="who">ادخل بصفة</label>
+  <div id="demo" class="card hidden"><h2>دخول تجريبي للتطوير فقط</h2>
+    <div><label for="who">ادخل بصفة</label>
     <select id="who">
       <option value="22222222-2222-2222-2222-222222222222 00000000-0000-0000-0000-000000000003">صاحب المتجر</option>
       <option value="22222222-2222-2222-2222-222222222222 00000000-0000-0000-0000-000000000002">موظف المتجر</option>
       <option value="11111111-1111-1111-1111-111111111111 00000000-0000-0000-0000-000000000001">مالك المنصة</option>
-    </select><p><button id="demoBtn">دخول</button></p></div>
+    </select></div><button id="demoBtn">دخول</button></div>
 </div>
 <div id="app" class="app hidden">
+  <aside class="rail">
+    <img class="logo" src="./theme/logo.svg" alt="">
+    <a href="./" aria-current="page"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#chat"/></svg>الداخلية</a>
+    <a class="toExternal hidden" href="./external"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#outside"/></svg>الخارجية</a>
+    <button type="button" class="openSettings"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#settings"/></svg>الإعدادات</button>
+    <div class="who"><span class="letter"></span><b></b></div>
+  </aside>
   <section class="side">
-    <div class="head"><b id="tenant"></b><a id="toExternal" class="hidden" href="./external">الخارجية</a><button id="settingsBtn" aria-label="الإعدادات">⚙</button><button id="newBtn" aria-label="محادثة جديدة">+</button></div>
+    <header class="top">
+      <div class="ln"><span class="letter" id="letter"></span><div><b id="tenant"></b><span id="meName"></span></div>
+        <a id="toExternal" class="pill toExternal hidden" href="./external">الخارجية</a>
+        <button type="button" id="settingsBtn" class="round openSettings" aria-label="الإعدادات"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#settings"/></svg></button></div>
+      <div class="hd"><h1>الداخلية</h1><button type="button" id="newBtn" class="round add" aria-label="محادثة جديدة"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#plus"/></svg></button></div>
+      <label class="find"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#search"/></svg><input id="q" type="search" placeholder="ابحث باسم أو رقم طلب" aria-label="بحث"></label>
+    </header>
     <div class="tabs" id="tabs"></div>
-    <div class="search"><input id="q" type="search" placeholder="ابحث باسم أو رقم طلب" aria-label="بحث"></div>
     <div class="list" id="list"></div>
   </section>
   <section class="chat">
-    <div class="head"><button id="back" aria-label="رجوع">→</button><b id="title">اختر محادثة</b></div>
+    <header class="top"><div class="ln"><button type="button" id="back" class="round" aria-label="رجوع"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#back"/></svg></button><div><b id="up">الداخلية</b></div></div>
+      <div class="hd"><h1 id="title">اختر محادثة</h1></div></header>
     <div class="tools hidden" id="tools">
       <select id="assign" aria-label="المسؤول"></select>
-      <button class="plain" id="closeBtn"></button>
-      <button class="plain" id="escalateBtn"></button>
+      <button type="button" class="quiet" id="closeBtn"></button>
+      <button type="button" class="quiet" id="escalateBtn"></button>
     </div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
     <form class="foot hidden" id="form">
       <div class="chips wide hidden" id="replies"></div>
-      <div class="wide hidden" id="attached"><img id="attachedImg" alt="الصورة التي سترسلها"><button type="button" class="plain mini" id="dropPicture">أزل الصورة</button></div>
-      <div class="chips wide"><button type="button" class="plain mini" id="pictureBtn">صورة</button><button type="button" class="plain mini" id="readyBtn" aria-expanded="false">ردود جاهزة</button><button type="button" class="plain mini" id="noteBtn" aria-pressed="false">ملاحظة</button></div>
+      <div class="wide hidden" id="attached"><img id="attachedImg" alt="الصورة التي سترسلها"><button type="button" class="quiet" id="dropPicture">أزل الصورة</button></div>
+      <div class="chips wide"><button type="button" class="chip" id="pictureBtn"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#photo"/></svg>صورة</button><button type="button" class="chip" id="readyBtn" aria-expanded="false" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#reply"/></svg>ردود جاهزة</button><button type="button" class="chip" id="noteBtn" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#note"/></svg>ملاحظة</button></div>
       <input type="file" id="file" accept="image/*" class="hidden" aria-label="اختر صورة">
-      <textarea id="text" maxlength="5000" placeholder="اكتب رسالتك" aria-label="الرسالة"></textarea><button>إرسال</button>
+      <textarea id="text" maxlength="5000" placeholder="اكتب رسالتك" aria-label="الرسالة"></textarea><button>أرسل</button>
     </form>
   </section>
 </div>
-<dialog id="viewer" aria-label="الصورة"><img alt="الصورة بحجمها"><button class="plain">إغلاق</button></dialog>
+<dialog id="viewer" aria-label="الصورة"><img alt="الصورة بحجمها"><button class="quiet">إغلاق</button></dialog>
 <dialog id="dialog"><form method="dialog" class="page" id="dialogForm"></form></dialog>
 <script type="module" src="./app.js"></script>
 </body>

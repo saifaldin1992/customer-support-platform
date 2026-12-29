@@ -1,0 +1,27 @@
+/* The look of every screen and of the chat bubble, in one list of values. These are neutral.
+   To give the service your platform's look, copy this folder, change what you need, and set THEME_DIR to it (docs/THEME.md). */
+:root,:host{
+  color-scheme:light;
+  /* text sizes, and the two typefaces: headings and main buttons, then everything else */
+  --size-1:12px;--size-2:14px;--size-3:16px;--size-4:20px;--size-5:26px;
+  --font-head:system-ui,Tahoma,sans-serif;--font-text:system-ui,Tahoma,sans-serif;
+  /* corners: tag, small, button and field, card, window */
+  --r-0:8px;--r-1:10px;--r-2:12px;--r-3:16px;--r-4:24px;
+  /* the main colour, text on it, and the main colour as text */
+  --accent:#1f2937;--on-accent:#fff;--accent-text:#1f2937;--accent-soft:#d1d5db;
+  /* a lively second colour: the add button and small touches in icons */
+  --live:#e5e7eb;--on-live:#111827;--live-icon:currentColor;
+  /* the chosen line in the computer's side menu */
+  --rail-on:#fff;--rail-on-ink:#1f2937;--rail-live:currentColor;
+  /* page, card, text, faint text, thin line, field */
+  --ground:#f3f4f6;--surface:#fff;--ink:#111827;--ink-2:#5b6472;--line:rgba(17,24,39,.1);--fill:rgba(17,24,39,.06);
+  /* states: text, then the ground under it */
+  --good:#166534;--good-0:#dcfce7;--warn:#7c4a03;--warn-0:#fef3c7;--bad:#a21c1c;--bad-0:#fde8e8;
+  --shadow-1:0 1px 2px rgba(17,24,39,.08);--shadow-3:0 24px 56px -12px rgba(17,24,39,.35)
+}
+/* At night. The chat bubble stays light, because it sits on a store's own page. */
+@media (prefers-color-scheme:dark){:root{
+  color-scheme:dark;--accent:#475569;--accent-text:#cbd5e1;--live:#334155;--on-live:#f1f5f9;
+  --ground:#0f141c;--surface:#1a212c;--ink:#eef1f6;--ink-2:#a3adbd;--line:rgba(238,241,246,.12);--fill:rgba(238,241,246,.09);
+  --good:#86efac;--good-0:#14321f;--warn:#fcd38a;--warn-0:#3a2c12;--bad:#fca5a5;--bad-0:#3f1d1f;--shadow-1:0 1px 3px rgba(0,0,0,.4)
+}}

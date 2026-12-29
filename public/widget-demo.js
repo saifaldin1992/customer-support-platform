@@ -1,3 +1,3 @@
 // Demo only: a real store gets the token from its own server. Open as /widget-demo#token=...
-const token = new URLSearchParams(location.hash.slice(1)).get('token');
-if (token) window.SupportChat.open({ token, expanded: true }); else document.querySelector('p').textContent = 'افتح هذه الصفحة برمز محادثة: ‎/widget-demo#token=...';
+const given = new URLSearchParams(location.hash.slice(1)); const token = given.get('token');
+if (token) window.SupportChat.open({ token, name: given.get('name') || '', color: given.get('color') || undefined, expanded: !given.has('closed') }); else document.querySelector('p').textContent = 'افتح هذه الصفحة برمز محادثة: ‎/widget-demo#token=...';

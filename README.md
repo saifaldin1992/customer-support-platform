@@ -92,6 +92,6 @@ Not built yet: automatic Instagram and Messenger, sending pictures on WhatsApp, 
 
 - `db/` schema, access rules, demo data
 - `src/` the service. `src/app.js` is the HTTP surface, `src/modules/` one file per area, `src/worker.js` background work
-- `public/` the screens and the chat bubble
+- `public/` the screens and the chat bubble; `public/theme/` their look, replaceable with `THEME_DIR` (docs/THEME.md)
 - `tests/` run against a real Postgres
 - `docs/history/` review notes and checklists from the first version, kept as they were. `docs/spec/` designs that are not built yet

@@ -8,7 +8,7 @@ async function api(body) {
 }
 async function load() {
   const { tenants } = await api();
-  $('tenants').replaceChildren(...tenants.map((t) => { const d = document.createElement('div'); d.className = 'card'; const b = document.createElement('b'); b.textContent = t.name; const s = document.createElement('div'); s.className = 'sub'; s.textContent = `${t.type === 'platform' ? 'المنصة' : 'متجر'} · ${states[t.status]}`; d.append(b, s); return d; }));
+  $('tenants').replaceChildren(...tenants.map((t) => { const d = document.createElement('div'); d.className = 'item'; const w = document.createElement('div'); const b = document.createElement('b'); b.textContent = t.name; const s = document.createElement('div'); s.className = 'sub'; s.textContent = `${t.type === 'platform' ? 'المنصة' : 'متجر'} · ${states[t.status]}`; w.append(b, s); d.append(w); return d; }));
 }
 $('form').onsubmit = async (e) => { e.preventDefault(); try { await api({ name: $('name').value, slug: $('slug').value }); e.target.reset(); $('state').textContent = 'أُضيف المتجر.'; await load(); } catch (err) { $('state').textContent = err.message; } };
 load().catch((e) => { $('state').textContent = e.message; $('form').classList.add('hidden'); });

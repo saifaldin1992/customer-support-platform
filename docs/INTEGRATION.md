@@ -39,7 +39,7 @@ Decide who the customer is on your server, from their account or their private o
 <script>SupportChat.open({ token: TOKEN, getToken: () => fetch('/my-chat-token').then((r) => r.text()) })</script>
 ```
 
-The bubble shows pictures from memory. If your pages set a Content-Security-Policy, allow `blob:` in `img-src`, and the service's address in `script-src` and `connect-src`.
+The bubble shows pictures from memory. If your pages set a Content-Security-Policy, allow `blob:` in `img-src`, and the service's address in `script-src`, `connect-src`, `font-src` and `style-src` (which also needs `'unsafe-inline'`). To give the bubble a store's name, colour and logo, see [THEME.md](THEME.md).
 A chat that was closed less than a day ago is returned again, so the customer can rate it or go on in it.
 
 ## 4. Hear about new messages

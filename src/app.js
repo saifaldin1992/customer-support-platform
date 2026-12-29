@@ -2,6 +2,7 @@
 // or mounts inside an Express platform: platform.use('/support', createApp(pool, config)).
 import { readFile } from 'node:fs/promises';
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { asSystem } from './db.js';
 import { sameSecret, signStaffToken } from './auth.js';
 import { AppError, fail, toAppError } from './errors.js';
@@ -22,9 +23,10 @@ import { putTenant, putMember, removeMember, staffSession, customerSession } fro
 
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
   '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
-  '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],
-  '/icon-192.png': ['icon-192.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
+  '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/ui.js': ['ui.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+const THEME_FILE = /^\/theme\/([a-z0-9][a-z0-9-]*\.(css|svg|woff2|png|json))$/i;
+const THEME_TYPES = { css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2', png: 'image/png', json: 'application/manifest+json' };
 const MAX_BODY = 64 * 1024;
 
 export function createApp(pool, config, log = console) {
@@ -147,6 +149,7 @@ export function createApp(pool, config, log = console) {
       res.setHeader('x-content-type-options', 'nosniff');
       if (cors(req, res, url.pathname, config.allowedOrigins)) return;
       if (req.method === 'GET' && Object.hasOwn(PAGES, url.pathname)) return await page(res, PAGES[url.pathname]);
+      const look = req.method === 'GET' && THEME_FILE.exec(url.pathname); if (look) return await theme(res, config.themeDir, look);
       const found = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
       if (!found) return send(404, { error: 'NOT_FOUND' });
       const r = { req, query: Object.fromEntries(url.searchParams), p: decode(found.re.exec(url.pathname).groups) };
@@ -206,11 +209,20 @@ function cors(req, res, path, allowed) {
   if (req.method !== 'OPTIONS') return false;
   res.writeHead(204); res.end(); return true;
 }
+const PAGE_RULES = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'";
 async function page(res, [file, type]) {
   const data = await readFile(new URL(`../public/${file}`, import.meta.url));
   if (file === 'picture.js') res.setHeader('access-control-allow-origin', '*'); // the chat bubble loads it from the store's page
-  res.writeHead(200, { 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'content-security-policy': "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'" });
+  res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'content-security-policy': PAGE_RULES });
   res.end(data);
+}
+// The look: a file of the platform's own theme folder, or the neutral one in public/theme when it has none.
+async function theme(res, dir, [, file, type]) {
+  let data = null;
+  for (const from of [dir && path.join(dir, file), new URL(`../public/theme/${file}`, import.meta.url)].filter(Boolean)) { data = await readFile(from).catch(() => null); if (data) break; }
+  if (!data) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': THEME_TYPES[type.toLowerCase()], 'cache-control': type === 'woff2' ? 'public, max-age=604800' : 'no-cache', 'access-control-allow-origin': '*', 'content-security-policy': PAGE_RULES }); // the bubble uses it from the store's page
+  return res.end(data);
 }
 // Counts per process. With several processes the real limit is this number times their count.
 function rateLimiter(perMinute) {

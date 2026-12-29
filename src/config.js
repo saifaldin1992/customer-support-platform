@@ -1,4 +1,5 @@
 // Reads the environment and refuses to start when something that protects the service is missing.
+import { statSync } from 'node:fs';
 import { builtInApps } from './apps/index.js';
 import { keysMatch } from './push.js';
 import { buildProviders } from './providers/index.js';
@@ -43,6 +44,8 @@ export function loadConfig(env = process.env) {
     if (!keysMatch(push)) throw new Error('PUSH_PUBLIC_KEY and PUSH_PRIVATE_KEY must be a pair (npm run push-keys)');
     if (!/^(mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/.test(push.subject)) throw new Error('PUSH_CONTACT must be mailto:... or https://...');
   }
+  config.themeDir = env.THEME_DIR || ''; // the platform's own look (docs/THEME.md)
+  if (config.themeDir && !statSync(config.themeDir, { throwIfNoEntry: false })?.isDirectory()) throw new Error('THEME_DIR must be a folder');
   config.platformUrl = env.PLATFORM_URL || ''; // where people sign in again when their token ends
   if (config.platformUrl && !/^https?:\/\/\S+$/.test(config.platformUrl)) throw new Error('PLATFORM_URL must be a web address');
   if (config.defaultCountryCode && !/^[1-9]\d{0,2}$/.test(config.defaultCountryCode)) throw new Error('DEFAULT_COUNTRY_CODE must be 1 to 3 digits, without + or zeros');
