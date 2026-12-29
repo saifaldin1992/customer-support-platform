@@ -8,8 +8,8 @@ const GRACE_SECONDS = 6; // long enough for an open inbox to mark the message as
 const MAX_ATTEMPTS = 5;
 
 export const queuePush = (client, config, job) => (config.push ? client.query(
-  `INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, due_at) VALUES ($1,$2,$3,$4,$5, now() + ${GRACE_SECONDS} * interval '1 second')`,
-  [job.tenantId, job.conversationId, job.seq || null, job.reason, job.actorId || null]) : null);
+  `INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, contact_id, due_at) VALUES ($1,$2,$3,$4,$5,$6, now() + ${GRACE_SECONDS} * interval '1 second')`,
+  [job.tenantId, job.conversationId || null, job.seq || null, job.reason, job.actorId || null, job.contactId || null]) : null);
 
 // A browser has one address. Whoever is signed in on it now is who it belongs to: the previous person stops hearing there.
 export async function addDevice(pool, ctx, config, { endpoint, keys, hello }) {
@@ -52,6 +52,13 @@ async function prepare(pool, job) {
     const devices = await asSystem(pool, async (c) => (await c.query('SELECT id, endpoint, p256dh, auth FROM support.push_devices WHERE id = ANY($1::uuid[])', [job.device_ids])).rows);
     return { devices, payload: { title: 'الإشعارات تعمل هنا', body: 'ستصلك إشارة عند كل رسالة جديدة.', tag: 'hello' } };
   }
+  if (job.reason === 'external') return asSystem(pool, async (c) => {
+    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, k.name, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
+      JOIN support.tenants t ON t.id = d.tenant_id JOIN support.contacts k ON k.id = $1 AND k.tenant_id = t.id
+      WHERE m.role <> 'viewer' AND t.status = 'active' AND t.external_auto_on AND ($2::uuid[] IS NULL OR d.id = ANY($2::uuid[]))
+        AND EXISTS (SELECT 1 FROM support.external_messages x JOIN support.contact_accounts a ON a.tenant_id = x.tenant_id AND a.id = x.account_id WHERE x.tenant_id = k.tenant_id AND x.contact_id = k.id AND x.direction = 'in' AND x.created_at > coalesce(a.read_at, '-infinity'))`, [job.contact_id, job.device_ids]);
+    return { devices: rows, payload: { title: `رسالة من ${rows[0]?.name}`, body: `الخارجية · ${rows[0]?.store}`, tag: job.contact_id, contact: job.contact_id } };
+  });
   const found = await asSystem(pool, async (c) => ({
     devices: (await c.query(CANDIDATES, [job.conversation_id, job.actor_id, job.reason, job.device_ids, job.sequence_number || 0])).rows,
     about: (await c.query(`SELECT c.kind, c.customer_name, c.context_ref, c.title, t.name AS store, m.sender_name, m.sender_side FROM support.conversations c JOIN support.tenants t ON t.id = c.tenant_id
@@ -71,15 +78,15 @@ export async function sendNotifications(pool, config, fetchFn = fetch) {
     'DELETE FROM support.push_jobs WHERE id IN (SELECT id FROM support.push_jobs WHERE due_at <= now() ORDER BY due_at, id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *')).rows);
   for (const job of jobs) {
     const { devices, payload } = await prepare(pool, job);
-    const topic = job.conversation_id?.replaceAll('-', ''); // several waiting for one phone become the newest one
+    const topic = (job.conversation_id || job.contact_id)?.replaceAll('-', ''); // several waiting for one phone become the newest one
     const results = await Promise.all(devices.map((d) => sendPush(d, payload, config.push, topic, fetchFn)));
     const by = (what) => devices.filter((_, i) => results[i] === what).map((d) => d.id);
     const [gone, later] = [by('gone'), by('later')];
     await asSystem(pool, async (c) => {
       if (gone.length) await c.query('DELETE FROM support.push_devices WHERE id = ANY($1::uuid[])', [gone]);
       if (later.length && job.attempts + 1 < MAX_ATTEMPTS) await c.query(
-        "INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, device_ids, attempts, due_at) VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7::int, now() + power(4, $7::int) * 5 * interval '1 second')",
-        [job.tenant_id, job.conversation_id, job.sequence_number, job.reason, job.actor_id, later, job.attempts + 1]);
+        "INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, contact_id, device_ids, attempts, due_at) VALUES ($1,$2,$3,$4,$5,$8,$6::uuid[],$7::int, now() + power(4, $7::int) * 5 * interval '1 second')",
+        [job.tenant_id, job.conversation_id, job.sequence_number, job.reason, job.actor_id, later, job.attempts + 1, job.contact_id]);
     });
   }
   return jobs.length;

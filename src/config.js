@@ -1,6 +1,7 @@
 // Reads the environment and refuses to start when something that protects the service is missing.
 import { builtInApps } from './apps/index.js';
 import { keysMatch } from './push.js';
+import { buildProviders } from './providers/index.js';
 
 export function loadConfig(env = process.env) {
   const secret = (name) => {
@@ -32,6 +33,10 @@ export function loadConfig(env = process.env) {
     apps: builtInApps,
     defaultCountryCode: env.DEFAULT_COUNTRY_CODE || '', // for phone numbers typed the local way
   };
+  if (env.PRETEND_PROVIDER === 'true' && env.NODE_ENV === 'production') throw new Error('PRETEND_PROVIDER is not allowed in production');
+  config.providers = buildProviders(env);
+  config.channelSecret = env.CHANNEL_SECRET ? secret('CHANNEL_SECRET') : ''; // seals the stores' access tokens
+  if (!config.channelSecret && (env.WHATSAPP_APP_SECRET || env.PRETEND_PROVIDER === 'true')) throw new Error('CHANNEL_SECRET must be set for the automatic external section');
   const push = { publicKey: env.PUSH_PUBLIC_KEY || '', privateKey: env.PUSH_PRIVATE_KEY || '', subject: env.PUSH_CONTACT || '' };
   config.push = Object.values(push).some(Boolean) ? push : null; // without keys, phone notifications are simply off
   if (push.publicKey || push.privateKey || push.subject) {

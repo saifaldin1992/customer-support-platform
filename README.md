@@ -4,8 +4,8 @@ A standalone messaging service for platforms that host many stores. It runs next
 and belongs to none of them. It has two sections, each usable without the other:
 
 - **Internal (الداخلية)**: private messaging between the people of the platform. At `/`.
-- **External (الخارجية)**: reaching customers on WhatsApp, Instagram and Messenger. At `/external`. By hand today: pick a customer,
-  pick a ready text, and the app opens on your own phone. Automatic sending is not built yet.
+- **External (الخارجية)**: reaching customers on WhatsApp, Instagram and Messenger. At `/external`. By hand: pick a customer,
+  pick a ready text, and the app opens on your own phone. Automatic, for WhatsApp: the service itself sends and receives.
   Each app is one file in `src/apps/`, so adding one does not change the rest.
 
 ## Internal
@@ -38,6 +38,22 @@ Made for daily work:
 
 To add an app, write a file like `src/apps/instagram.js` and list it in `src/apps/index.js`.
 
+## External, automatic (WhatsApp)
+
+Off for every store until switched on (`externalAuto`), because the app charges for messages. The manual side works with or without it.
+
+- **Receiving**: a customer's message or picture opens their card, and staff answer from there.
+- **Answering**: any text for 24 hours after the customer last wrote, which is WhatsApp's rule. After that, only a ready text WhatsApp approved.
+- **By itself**: when your platform reports an event such as "on the way", the store's text for it goes out once.
+- **Agreement**: nobody is written to first without their agreement on record, and "stop" is obeyed at once.
+- **Cost**: a daily limit per store, a count of charged messages, and a text that WhatsApp prices as advertising is never sent unseen.
+- **When something is wrong**: a message that may not go is kept with the reason, for a person to send by hand. If the connection breaks while sending, the message is marked unknown and never sent twice.
+
+It was built from Meta's documentation (December 2026) and tested against a stand-in for Meta. It has not yet run against a real WhatsApp account.
+To see it without an account, set `PRETEND_PROVIDER=true` and `CHANNEL_SECRET`, and connect a store with `"provider":"pretend"` (see docs/INTEGRATION.md).
+
+Another app or another way to reach WhatsApp is one file in `src/providers/`.
+
 ## Run it
 
 Needs Node 20 or later and Postgres 16.
@@ -67,10 +83,10 @@ The tests create and drop their own databases. Without a Postgres they fail; the
 ## What it does today
 
 Conversations of every kind above, internal notes, assignee, unread counts, search by customer, order or title, late-reply marking,
-pictures, ready replies, phone notifications, opening hours, ratings, tickets, knowledge articles, customer cards, ready texts and app links, signed events to the host platform, an audit trail,
+pictures, ready replies, phone notifications, opening hours, ratings, tickets, knowledge articles, customer cards, ready texts and app links, automatic WhatsApp, signed events to the host platform, an audit trail,
 and screens for phone and desktop (internal, external, stores, chat bubble).
 
-Not built yet: automatic sending and receiving on outside apps, files other than pictures, live delivery (screens ask every few seconds), message search, reports, data export and deletion, English and Kurdish screens.
+Not built yet: automatic Instagram and Messenger, sending pictures on WhatsApp, files other than pictures, live delivery (screens ask every few seconds), message search, reports, data export and deletion, English and Kurdish screens.
 
 ## Layout
 

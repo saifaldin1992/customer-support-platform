@@ -17,6 +17,7 @@ import { addDevice, removeDevice } from './modules/notifications.js';
 import { getHours, setHours } from './modules/hours.js';
 import { rate } from './modules/ratings.js';
 import { createExternal } from './modules/external.js';
+import { createAutomatic } from './modules/automatic.js';
 import { putTenant, putMember, removeMember, staffSession, customerSession } from './modules/integration.js';
 
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
@@ -28,12 +29,15 @@ const MAX_BODY = 64 * 1024;
 
 export function createApp(pool, config, log = console) {
   const routes = [];
-  const on = (method, path, who, run, picture = false) => routes.push({ method, who, run, picture, re: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) });
+  const on = (method, path, who, run, read = readJson) => routes.push({ method, who, run, read, re: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) });
   const person = (r) => staffIdentity(pool, bearer(r.req), config.jwtSecret);
   // Each section has its own door, so a store can use one without the other.
   const section = (name) => async (r) => { const ctx = await person(r); if (!ctx.sections[name]) fail(403, 'SECTION_OFF'); return ctx; };
   const staff = section('internal');
-  const outside = section('externalManual');
+  const outside = async (r) => { const ctx = await person(r); if (!ctx.sections.externalManual && !ctx.sections.externalAuto) fail(403, 'SECTION_OFF'); return ctx; }; // the cards serve both sides
+  const byHand = section('externalManual');
+  const automatic = section('externalAuto');
+  const auto = createAutomatic(pool, config);
   const external = createExternal(pool, config);
   const customer = (r) => customerIdentity(pool, r.req.headers['x-widget-token'], config.widgetSecret);
   const platform = (r) => { if (!sameSecret(r.req.headers['x-integration-key'] || '', config.integrationKey)) fail(401, 'INVALID_INTEGRATION_KEY'); };
@@ -55,7 +59,7 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/conversations/:id/messages', staff, ({ ctx, p, query }) => listMessages(pool, ctx, p.id, query));
   on('POST', '/api/conversations/:id/read', staff, ({ ctx, p, body }) => markRead(pool, ctx, p.id, body.seq));
   on('POST', '/api/messages', staff, (r) => sendMessage(pool, r.ctx, { conversationId: r.body.conversationId, body: r.body.body, pictureId: r.body.pictureId, note: r.body.note === true, idempotencyKey: key(r) }, config));
-  on('POST', '/api/conversations/:id/pictures', staff, ({ ctx, p, query, body }) => addPicture(pool, ctx, p.id, query.note === '1', body), true);
+  on('POST', '/api/conversations/:id/pictures', staff, ({ ctx, p, query, body }) => addPicture(pool, ctx, p.id, query.note === '1', body), readPictureBody);
   on('GET', '/api/pictures/:id', staff, ({ ctx, p }) => readPicture(pool, ctx, p.id));
   on('GET', '/api/conversations/:id/replies', staff, ({ ctx, p }) => repliesFor(pool, ctx, p.id));
   on('GET', '/api/ready-texts', staff, ({ ctx }) => listReadyTexts(pool, ctx, 'internal'));
@@ -86,7 +90,7 @@ export function createApp(pool, config, log = console) {
   on('DELETE', '/api/external/contacts/:id/accounts/:accountId', outside, ({ ctx, p }) => external.removeAccount(ctx, p.id, p.accountId));
   on('POST', '/api/external/contacts/:id/merge', outside, ({ ctx, p, body }) => external.mergeContacts(ctx, p.id, body));
   on('POST', '/api/external/contacts/:id/preview', outside, ({ ctx, p, body }) => external.preview(ctx, p.id, body));
-  on('POST', '/api/external/contacts/:id/open', outside, (r) => external.open(r.ctx, r.p.id, r.body, key(r)));
+  on('POST', '/api/external/contacts/:id/open', byHand, (r) => external.open(r.ctx, r.p.id, r.body, key(r)));
   on('PATCH', '/api/external/log/:id', outside, ({ ctx, p, body }) => external.saySent(ctx, p.id, body));
   on('GET', '/api/external/ready-texts', outside, ({ ctx }) => listReadyTexts(pool, ctx, 'external'));
   on('POST', '/api/external/ready-texts', outside, ({ ctx, body }) => saveReadyText(pool, ctx, 'external', null, body));
@@ -95,10 +99,23 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/external/store-accounts', outside, ({ ctx }) => external.storeAccounts(ctx));
   on('PUT', '/api/external/store-accounts/:app', outside, ({ ctx, p, body }) => external.setStoreAccount(ctx, p.app, body));
 
+  // External section, automatic
+  on('POST', '/api/external/contacts/:id/messages', automatic, (r) => auto.send(r.ctx, r.p.id, r.body, key(r)));
+  on('POST', '/api/external/contacts/:id/read', automatic, ({ ctx, p }) => auto.markRead(ctx, p.id));
+  on('PUT', '/api/external/contacts/:id/accounts/:accountId/consent', automatic, ({ ctx, p, body }) => auto.setConsent(ctx, p.id, p.accountId, body));
+  on('POST', '/api/external/messages/:id/handled', outside, ({ ctx, p }) => auto.setHandled(ctx, p.id));
+  on('GET', '/api/external/pictures/:id', outside, ({ ctx, p }) => auto.picture(ctx, p.id));
+  on('GET', '/api/external/automatic', automatic, ({ ctx }) => auto.settings(ctx));
+  on('PUT', '/api/external/automatic', automatic, ({ ctx, body }) => auto.change(ctx, body));
+  on('POST', '/api/external/automatic/templates/:id', automatic, ({ ctx, p }) => auto.submitTemplate(ctx, p.id));
+  // The app's own servers call these. The address goes in the provider's settings: https://SERVICE/api/hooks/whatsapp_cloud
+  on('GET', '/api/hooks/:provider', open, ({ p, query }) => auto.hookChallenge(p.provider, query));
+  on('POST', '/api/hooks/:provider', open, ({ req, p, body }) => auto.hook(p.provider, body, req.headers), readHook);
+
   // Customer: one conversation, by the token the store's site received
   on('GET', '/api/widget/messages', customer, ({ ctx, query }) => listMessages(pool, ctx, ctx.conversationId, query));
   on('POST', '/api/widget/messages', customer, (r) => { limited(r.ctx.conversationId); return sendMessage(pool, r.ctx, { conversationId: r.ctx.conversationId, body: r.body.body, pictureId: r.body.pictureId, idempotencyKey: key(r) }, config); });
-  on('POST', '/api/widget/pictures', customer, (r) => { limited(r.ctx.conversationId); return addPicture(pool, r.ctx, r.ctx.conversationId, false, r.body); }, true);
+  on('POST', '/api/widget/pictures', customer, (r) => { limited(r.ctx.conversationId); return addPicture(pool, r.ctx, r.ctx.conversationId, false, r.body); }, readPictureBody);
   on('GET', '/api/widget/pictures/:id', customer, ({ ctx, p }) => readPicture(pool, ctx, p.id));
   on('POST', '/api/widget/rating', customer, ({ ctx, body }) => rate(pool, ctx, body));
   on('POST', '/api/widget/read', customer, ({ ctx, body }) => markRead(pool, ctx, ctx.conversationId, body.seq));
@@ -110,6 +127,9 @@ export function createApp(pool, config, log = console) {
   on('DELETE', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p }) => removeMember(pool, p.ref, p.userRef));
   on('PUT', '/api/integration/tenants/:ref/contacts/:customerRef', platform, ({ p, body }) => external.putContact(p.ref, p.customerRef, body));
   on('GET', '/api/integration/tenants/:ref/links', platform, ({ p, query }) => external.storeLinks(p.ref, query.text));
+  on('PUT', '/api/integration/tenants/:ref/channels/:app', platform, ({ p, body }) => auto.putChannel(p.ref, p.app, body));
+  on('DELETE', '/api/integration/tenants/:ref/channels/:app', platform, ({ p }) => auto.removeChannel(p.ref, p.app));
+  on('POST', '/api/integration/tenants/:ref/external-events', platform, ({ p, body }) => auto.report(p.ref, body));
   on('POST', '/api/integration/staff-sessions', platform, ({ body }) => staffSession(pool, body, config));
   on('POST', '/api/integration/customer-sessions', platform, ({ body }) => customerSession(pool, body, config));
 
@@ -131,7 +151,7 @@ export function createApp(pool, config, log = console) {
       if (!found) return send(404, { error: 'NOT_FOUND' });
       const r = { req, query: Object.fromEntries(url.searchParams), p: decode(found.re.exec(url.pathname).groups) };
       r.ctx = await found.who(r);
-      r.body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await (found.picture ? readPictureBody(req) : readJson(req)) : {};
+      r.body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await found.read(req) : {};
       const out = await found.run(r);
       if (!out?.file) return send(200, out);
       res.writeHead(200, { 'content-type': out.type, 'cache-control': 'private, max-age=86400', vary: 'origin, authorization, x-widget-token', 'content-security-policy': "default-src 'none'; sandbox" });
@@ -158,6 +178,12 @@ async function readPictureBody(req) {
   if (!/^image\/jpeg\b/i.test(req.headers['content-type'] || '')) fail(415, 'JPEG_ONLY');
   const data = Buffer.isBuffer(req.body) ? req.body : await collect(req, MAX_PICTURE);
   return data.length > MAX_PICTURE ? fail(413, 'BODY_TOO_LARGE') : data;
+}
+// A signature covers the exact bytes, so they are needed as they came. A platform that mounts the service behind
+// express.json() must keep them (its `verify` option can set req.rawBody), or mount the service first.
+async function readHook(req) {
+  const data = Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.isBuffer(req.body) ? req.body : await collect(req, 3 * 1024 * 1024);
+  return data.length || req.body === undefined ? data : fail(500, 'RAW_BODY_NEEDED');
 }
 async function readJson(req) {
   let value = req.body; // already parsed when mounted behind express.json()

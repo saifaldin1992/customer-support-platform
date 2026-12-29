@@ -18,16 +18,16 @@ export async function putTenant(pool, ref, input) {
   if (!['store', 'platform'].includes(type)) fail(400, 'INVALID_TYPE');
   if (!['active', 'suspended', 'archived'].includes(status)) fail(400, 'INVALID_STATUS');
   const on = (v) => (v === undefined || typeof v === 'boolean' ? v ?? null : fail(400, 'INVALID_SECTION'));
-  const [internal, externalManual] = [on(input.sections?.internal), on(input.sections?.externalManual)]; // left out: stays as it is
+  const [internal, externalManual, externalAuto] = [on(input.sections?.internal), on(input.sections?.externalManual), on(input.sections?.externalAuto)]; // left out: stays as it is
   return asSystem(pool, async (c) => {
     const slug = `t-${crypto.createHash('sha256').update(ref).digest('hex').slice(0, 16)}`;
     const t = (await c.query(
-      `INSERT INTO support.tenants AS t (external_ref, slug, name, type, status, internal_on, external_manual_on) VALUES ($1,$2,$3,$4,$5,coalesce($6::boolean,TRUE),coalesce($7::boolean,TRUE))
+      `INSERT INTO support.tenants AS t (external_ref, slug, name, type, status, internal_on, external_manual_on, external_auto_on) VALUES ($1,$2,$3,$4,$5,coalesce($6::boolean,TRUE),coalesce($7::boolean,TRUE),coalesce($8::boolean,FALSE))
        ON CONFLICT (external_ref) DO UPDATE SET name = excluded.name, status = excluded.status, internal_on = coalesce($6::boolean, t.internal_on),
-         external_manual_on = coalesce($7::boolean, t.external_manual_on), updated_at = now() WHERE t.type = excluded.type
-       RETURNING id, name, type, status, internal_on, external_manual_on`, [ref, slug, name, type, status, internal, externalManual])).rows[0] || fail(409, 'TYPE_CANNOT_CHANGE');
+         external_manual_on = coalesce($7::boolean, t.external_manual_on), external_auto_on = coalesce($8::boolean, t.external_auto_on), updated_at = now() WHERE t.type = excluded.type
+       RETURNING id, name, type, status, internal_on, external_manual_on, external_auto_on`, [ref, slug, name, type, status, internal, externalManual, externalAuto])).rows[0] || fail(409, 'TYPE_CANNOT_CHANGE');
     await audit(c, actor, t.id, 'tenant.put', 'tenant', t.id, null, { name, type, status });
-    return { tenantId: t.id, ref, name: t.name, type: t.type, status: t.status, sections: { internal: t.internal_on, externalManual: t.external_manual_on } };
+    return { tenantId: t.id, ref, name: t.name, type: t.type, status: t.status, sections: { internal: t.internal_on, externalManual: t.external_manual_on, externalAuto: t.external_auto_on } };
   });
 }
 

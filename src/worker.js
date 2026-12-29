@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { asSystem, emit } from './db.js';
 import { sendNotifications } from './modules/notifications.js';
+import { createAutomatic } from './modules/automatic.js';
 import { prunePictures } from './modules/pictures.js';
 
 const MAX_ATTEMPTS = 10;
@@ -47,9 +48,11 @@ export const markLateReplies = (pool) => asSystem(pool, async (c) => {
 export const pruneEvents = (pool) => asSystem(pool, async (c) => (await c.query("DELETE FROM support.outbox WHERE created_at < now() - interval '30 days'")).rowCount);
 
 export function startWorker(pool, config, log = console) {
+  const automatic = createAutomatic(pool, config);
   let stopped = false; let timer = null; let lastSlow = 0; let running = Promise.resolve();
   const tick = async () => {
     try {
+      while (!stopped && config.channelSecret && (await automatic.work()) >= 20);
       while (!stopped && (await sendNotifications(pool, config)) === 20);
       while (!stopped && (await deliverEvents(pool, config)) === 20);
       if (Date.now() - lastSlow > 60000) { lastSlow = Date.now(); await markLateReplies(pool); await pruneEvents(pool); await prunePictures(pool); }

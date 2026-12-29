@@ -44,7 +44,7 @@ A chat that was closed less than a day ago is returned again, so the customer ca
 
 ## 4. Hear about new messages
 
-Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened`, `conversation.created`, `conversation.updated`, `conversation.late`, `conversation.rated`, `message.created`.
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `conversation.rated`, `message.created`.
 
 ```json
 {"id":"...","type":"message.created","tenantRef":"store-42","assignedToRef":"user-7","participantRefs":[],
@@ -81,6 +81,36 @@ Staff open `https://SERVICE/external#token=TOKEN` with the same token as the inb
 
 `GET /api/integration/tenants/store-42/links?text=...` returns links for the store's page, so a customer can write first on the store's own accounts.
 The event `external.opened` says that a person opened a message. It is not proof that it was sent.
+
+### Automatic WhatsApp
+
+1. On the service: set `CHANNEL_SECRET`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`. In your Meta app, give `https://SERVICE/api/hooks/whatsapp_cloud` as the webhook address
+   and subscribe to `messages`, `message_template_status_update` and `template_category_update`.
+2. For each store: switch the side on and connect its number. A number belongs to one store.
+
+```http
+PUT /api/integration/tenants/store-42   {"name":"Rose Store","sections":{"externalAuto":true}}
+PUT /api/integration/tenants/store-42/channels/whatsapp
+{"provider":"whatsapp_cloud","accountRef":"PHONE_NUMBER_ID","businessRef":"BUSINESS_ACCOUNT_ID","address":"PHONE","token":"ACCESS_TOKEN"}
+```
+
+   The token is stored sealed and never given back. `DELETE` on the same address disconnects.
+3. The store sends its ready texts for approval and picks which go out by themselves, under ⚙ in the external section.
+4. Report what happens to an order. Repeating a report never sends twice.
+
+```http
+POST /api/integration/tenants/store-42/external-events   {"event":"on_the_way","customerRef":"customer-9","contextRef":"order-1042"}
+->  {"sent":true,"messageId":"..."}   or   {"sent":false,"reason":"NO_CONSENT","messageId":"..."}
+```
+
+   Events: `order_received`, `on_the_way`, `no_answer`, `delivered`. When it is not sent, the reason is shown to the store, which can send by hand.
+
+A customer must have agreed to be written to. Tell the service when they did, with the moment they did:
+`PUT .../contacts/customer-9 {"name":"Sara","accounts":{"whatsapp":"PHONE"},"consent":{"whatsapp":{"agreed":true,"at":"2027-01-03T10:00:00Z"}}}`.
+An agreement older than the customer's "stop" changes nothing.
+
+Events you may hear: `external.received`, `external.failed`, `external.stop_asked`, and `external.stopped` when the app refuses the store's account.
+If you mount the service behind `express.json()`, keep the raw bytes in `req.rawBody`: the webhook's signature covers them.
 
 Each section has its own switch per store: `PUT /tenants/store-42 {"name":"Rose Store","sections":{"internal":true,"externalManual":false}}`.
 Leave `sections` out and it stays as it is.
@@ -120,4 +150,6 @@ If the service connects with a different login, grant it that role: `GRANT suppo
 | `GET /api/conversations/:id/replies` | ready replies filled for this conversation, `missing` names blanks that are left |
 | `/api/ready-texts`, `GET` and `PUT /api/hours` | ready replies and opening hours (changes by owner and admins) |
 | `POST /api/devices`, `POST /api/devices/remove` | a browser's push subscription |
+| `POST /api/external/contacts/:id/messages` | `{"accountId","text"}` or `{"accountId","readyTextId","contextRef"}`, with an `idempotency-key` header |
+| `GET` and `PUT /api/external/automatic` | state, daily limit, what goes out by itself |
 | `/api/tickets`, `/api/knowledge`, `/api/admin/tenants` | tickets, articles, stores (platform owner) |

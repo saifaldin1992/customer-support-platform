@@ -152,7 +152,7 @@ test('each section works without the other', async () => {
   await sections({ internal: false }); assert.deepEqual(await status(), [403, 200]); assert.equal((await s.call('GET', '/api/widget/messages', { widget: chat.token })).status, 403);
   await s.host('PUT', '/tenants/b', { name: 'Store b' }); assert.deepEqual(await status(), [403, 200], 'an update that does not mention sections keeps them');
   await sections({ internal: true, externalManual: false }); assert.deepEqual(await status(), [200, 403]);
-  assert.deepEqual((await s.call('GET', '/api/me', { token })).body.sections, { internal: true, externalManual: false });
+  assert.deepEqual((await s.call('GET', '/api/me', { token })).body.sections, { internal: true, externalManual: false, externalAuto: false });
   assert.equal((await s.host('PUT', '/tenants/b', { name: 'Store b', sections: { internal: 'no' } })).status, 400);
   await sections({ externalManual: true });
 });

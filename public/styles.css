@@ -57,3 +57,7 @@ dialog h2{font-size:16px;margin:18px 0 6px}
 .hint{color:var(--muted);font-size:15px;margin:6px 0}
 dialog h1{font-size:20px;margin:4px 0 8px}
 @media(max-width:480px){.day input[type=time]{padding:8px}.day input[type=time]::-webkit-calendar-picker-indicator{display:none}}
+.thread{display:flex;flex-direction:column;gap:8px}.thread:not(:empty){margin-bottom:14px}
+.thread .chips{margin-top:8px}.msg .mark{margin-top:4px}
+.tick{width:20px;height:20px;min-height:0;vertical-align:middle}.page .switch{margin:0;white-space:nowrap}
+button.wide{width:100%}button:disabled{opacity:.6}

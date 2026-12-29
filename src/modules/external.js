@@ -2,6 +2,7 @@
 import { withIdentity, asSystem, audit, emit } from '../db.js';
 import { fail } from '../errors.js';
 import { readAll, fill, hasBlank, FACTS } from './ready_texts.js';
+import { windowEnds } from './automatic.js';
 
 const mayWrite = (ctx) => { if (ctx.role === 'viewer') fail(403, 'VIEWER_CANNOT_WRITE'); };
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
@@ -40,6 +41,9 @@ export function createExternal(pool, config) {
       return withIdentity(pool, ctx, async (client) => {
         const { rows } = await client.query(
           `SELECT c.id, c.name, c.updated_at::text AS sort_key, (SELECT coalesce(json_agg(a.app ORDER BY a.created_at), '[]') FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id) AS apps,
+             (SELECT json_build_object('app', x.app, 'direction', x.direction, 'kind', x.kind, 'body', left(x.body, 140), 'status', x.status, 'at', x.created_at) FROM support.external_messages x WHERE x.tenant_id = c.tenant_id AND x.contact_id = c.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS message,
+             (SELECT count(*)::int FROM support.external_messages x JOIN support.contact_accounts a ON a.tenant_id = x.tenant_id AND a.id = x.account_id WHERE x.tenant_id = c.tenant_id AND x.contact_id = c.id AND x.direction = 'in' AND x.created_at > coalesce(a.read_at, '-infinity')) AS unread,
+             (SELECT count(*)::int FROM support.external_messages x WHERE x.tenant_id = c.tenant_id AND x.contact_id = c.id AND x.status = 'held' AND x.reason <> 'HANDLED') AS held,
              (SELECT json_build_object('app', l.app, 'actorName', l.actor_name, 'openedAt', l.opened_at) FROM support.external_log l WHERE l.tenant_id = c.tenant_id AND l.contact_id = c.id ORDER BY l.opened_at DESC LIMIT 1) AS last
            FROM support.contacts c
            WHERE c.tenant_id = $1 AND ($2::text IS NULL OR c.name ILIKE $2 OR EXISTS (SELECT 1 FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id AND (a.address ILIKE $2 OR ($3::text IS NOT NULL AND a.address LIKE $3)))
@@ -53,12 +57,15 @@ export function createExternal(pool, config) {
 
     getContact: (ctx, id) => withIdentity(pool, ctx, async (client) => {
       const c = await card(client, id);
-      const [accounts, contexts, log] = [
-        await client.query('SELECT id, app, address FROM support.contact_accounts WHERE contact_id = $1 ORDER BY created_at', [id]),
+      const [accounts, contexts, log, messages] = [
+        await client.query('SELECT id, app, address, user_ref, last_in_at, consent, consent_from FROM support.contact_accounts WHERE contact_id = $1 ORDER BY created_at', [id]),
         await client.query('SELECT ref, facts FROM support.contact_contexts WHERE contact_id = $1 ORDER BY updated_at DESC LIMIT 20', [id]),
         await client.query('SELECT id, app, address, actor_id, actor_name, body, context_ref, said_sent, opened_at FROM support.external_log WHERE contact_id = $1 ORDER BY opened_at DESC LIMIT 50', [id]),
+        await client.query('SELECT m.*, p.width, p.height FROM support.external_messages m LEFT JOIN support.external_pictures p ON p.tenant_id = m.tenant_id AND p.message_id = m.id WHERE m.contact_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 60', [id]),
       ];
-      return { id: c.id, name: c.name, accounts: accounts.rows, contexts: contexts.rows.map((x) => ({ ref: x.ref, orderNumber: x.facts.order_number || x.ref })),
+      return { id: c.id, name: c.name, accounts: accounts.rows.map((a) => { const p = config.providers.find((x) => x.app === a.app); return { id: a.id, app: a.app, address: a.address, consent: a.consent, stoppedByCustomer: a.consent === false && a.consent_from === 'customer', replyUntil: p ? windowEnds(p, a.last_in_at) : null, automatic: Boolean(p) }; }),
+        messages: messages.rows.reverse().map((m) => ({ id: m.id, app: m.app, mine: m.direction === 'out', kind: m.kind, body: m.body, actorName: m.actor_name, contextRef: m.context_ref, status: m.status, reason: m.reason, createdAt: m.created_at, picture: m.width ? { width: m.width, height: m.height } : null, loading: m.media_ref !== null })),
+        contexts: contexts.rows.map((x) => ({ ref: x.ref, orderNumber: x.facts.order_number || x.ref })),
         log: log.rows.map((l) => ({ id: l.id, app: l.app, address: l.address, actorName: l.actor_name, mine: l.actor_id === ctx.userId, body: l.body, contextRef: l.context_ref, saidSent: l.said_sent, openedAt: l.opened_at })) };
     }),
 
@@ -113,6 +120,7 @@ export function createExternal(pool, config) {
         if (keep.external_ref && gone.external_ref) fail(409, 'BOTH_KNOWN_TO_PLATFORM');
         await client.query('UPDATE support.contact_accounts SET contact_id = $1 WHERE contact_id = $2', [id, other]);
         await client.query('UPDATE support.external_log SET contact_id = $1 WHERE contact_id = $2', [id, other]);
+        await client.query('UPDATE support.external_messages SET contact_id = $1 WHERE contact_id = $2', [id, other]);
         await client.query('INSERT INTO support.contact_contexts (tenant_id, contact_id, ref, facts, updated_at) SELECT tenant_id, $1, ref, facts, updated_at FROM support.contact_contexts WHERE contact_id = $2 ON CONFLICT DO NOTHING', [id, other]);
         await client.query('DELETE FROM support.contacts WHERE id = $1', [other]);
         await client.query('UPDATE support.contacts SET external_ref = coalesce(external_ref, $2), updated_at = now() WHERE id = $1', [id, gone.external_ref]);
@@ -142,6 +150,7 @@ export function createExternal(pool, config) {
       return withIdentity(pool, ctx, async (client) => {
         await card(client, id, { lock: true });
         const account = (await client.query('SELECT app, address FROM support.contact_accounts WHERE contact_id = $1 AND id = $2', [id, input.accountId ?? null])).rows[0] || fail(404, 'ACCOUNT_NOT_FOUND');
+        if (!account.address) fail(409, 'NO_NUMBER'); // they wrote to us without showing one, so there is no link to open
         const app = appOf(account.app);
         const contextRef = input.contextRef ? clean(input.contextRef, 'INVALID_CONTEXT') : null;
         const made = (await client.query(`INSERT INTO support.external_log (tenant_id, contact_id, app, address, actor_id, actor_name, body, context_ref, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
@@ -150,6 +159,7 @@ export function createExternal(pool, config) {
         if (!made && (line.contact_id !== id || line.app !== app.id || line.address !== account.address || line.body !== text)) fail(409, 'IDEMPOTENCY_KEY_USED');
         if (made) {
           await touch(client, id);
+          if (input.heldId) await client.query("UPDATE support.external_messages SET reason = 'HANDLED' WHERE id = $1 AND contact_id = $2 AND status = 'held'", [input.heldId, id]);
           await emit(client, ctx.tenantId, 'external.opened', { contactId: id, app: app.id, contextRef, actorId: ctx.userId });
           await audit(client, ctx, ctx.tenantId, 'external.open', 'contact', id, null, { app: app.id });
         }
@@ -201,6 +211,11 @@ export function createExternal(pool, config) {
           const address = app.address.clean(raw, config);
           const r = address ? await attach(client, tenant.id, id, app, address) : null;
           if (!r?.accountId) skipped.push({ app: app.id, reason: address ? 'ADDRESS_ON_ANOTHER_CARD' : 'INVALID_ADDRESS' });
+        }
+        // Agreement to be written to first, with the moment it was given. It never undoes a later "stop" from the customer.
+        for (const [appId, c] of Object.entries(input.consent || {})) {
+          const app = appOf(appId); const at = new Date(c?.at); if (typeof c?.agreed !== 'boolean' || Number.isNaN(at.getTime()) || at > Date.now() + 60000) fail(400, 'INVALID_CONSENT');
+          await client.query("UPDATE support.contact_accounts SET consent = $4, consent_at = $5, consent_from = 'platform' WHERE tenant_id = $1 AND contact_id = $2 AND app = $3 AND (consent_at IS NULL OR consent_at < $5)", [tenant.id, id, app.id, c.agreed, at]);
         }
         if (input.contextRef) {
           const facts = Object.fromEntries(FACTS.filter((f) => input.facts?.[f] !== undefined && input.facts[f] !== null && input.facts[f] !== '').map((f) => [f, clean(input.facts[f], 'INVALID_FACT', 500)]));

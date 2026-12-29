@@ -8,7 +8,7 @@ export const FACTS = Object.values(VARIABLES).filter((f) => f !== 'customer_name
 
 const BUILT_IN = { external: [
   { key: 'order_received', title: 'استلام الطلب', body: 'أهلاً {{اسم_الزبون}}، وصلنا طلبك رقم {{رقم_الطلب}} في {{اسم_المتجر}} ومجموعه {{المبلغ}}.\nاكتب لنا كلمة نعم لنبدأ تجهيزه.' },
-  { key: 'on_the_way', title: 'الطلب في الطريق', body: 'أهلاً {{اسم_الزبون}}، طلبك رقم {{رقم_الطلب}} من {{اسم_المتجر}} خرج للتوصيل.\nجهّز المبلغ من فضلك: {{المبلغ}}.' },
+  { key: 'on_the_way', title: 'الطلب في الطريق', body: 'أهلاً {{اسم_الزبون}}، طلبك رقم {{رقم_الطلب}} من {{اسم_المتجر}} خرج للتوصيل.\nجهّز من فضلك {{المبلغ}} عند الاستلام.' },
   { key: 'no_answer', title: 'لم يرد على الاتصال', body: 'أهلاً {{اسم_الزبون}}، حاولنا الاتصال بك بخصوص طلبك رقم {{رقم_الطلب}} من {{اسم_المتجر}}.\nأي وقت يناسبك؟' },
   { key: 'delivered', title: 'شكر بعد التسليم', body: 'شكراً {{اسم_الزبون}} لثقتك بـ{{اسم_المتجر}}. إن احتجت أي شيء بخصوص طلبك فاكتب لنا هنا.' },
 ], internal: [
@@ -20,9 +20,9 @@ const BUILT_IN = { external: [
 const BLANK = /\{\{\s*([^{}]*?)\s*\}\}/g;
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
 
-export async function readAll(client, place = 'external') {
+export async function readAll(client, place = 'external', tenantId = null) { // the service itself sees every store, so it names one
   const builtIn = BUILT_IN[place];
-  const own = (await client.query('SELECT id, key, title, body FROM support.ready_texts WHERE place = $1 ORDER BY title', [place])).rows;
+  const own = (await client.query('SELECT id, key, title, body FROM support.ready_texts WHERE place = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid) ORDER BY title', [place, tenantId])).rows;
   const replaced = new Set(own.map((r) => r.key).filter(Boolean));
   return [...builtIn.map((b) => own.find((o) => o.key === b.key) ? { ...own.find((o) => o.key === b.key), builtIn: true, changed: true } : { id: b.key, ...b, builtIn: true, changed: false }),
     ...own.filter((o) => !o.key || !replaced.has(o.key) || !builtIn.some((b) => b.key === o.key)).map((o) => ({ ...o, builtIn: false, changed: true }))];
@@ -73,4 +73,6 @@ export function fill(body, facts) {
   const text = body.replace(BLANK, (whole, name) => { const v = facts[VARIABLES[name]]; if (v) return v; missing.push(name); return whole; });
   return { text, missing: [...new Set(missing)] };
 }
+// The same text with the facts' own names in its blanks, which is how apps want a template written.
+export const templateBody = (body) => body.replace(BLANK, (whole, name) => (VARIABLES[name] ? `{{${VARIABLES[name]}}}` : whole));
 export const hasBlank = (text) => new RegExp(BLANK.source).test(text);
