@@ -1,7 +1,13 @@
 # Customer Support Platform
 
 A standalone messaging service for platforms that host many stores. It runs next to any platform, or inside a Node one,
-and belongs to none of them.
+and belongs to none of them. It has two sections, each usable without the other:
+
+- **Internal (الداخلية)**: private messaging between the people of the platform. This is what the code does today.
+- **External (الخارجية)**: messaging apps such as WhatsApp, Instagram and Messenger, by hand or automatic. Next to be built.
+  Each app will be its own piece behind one common shape, so adding one does not change the rest.
+
+## Internal
 
 | Who talks | Conversation kind | Who can read it |
 |---|---|---|
