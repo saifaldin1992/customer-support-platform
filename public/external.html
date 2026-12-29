@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الخارجية</title><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<p id="gate" class="page hidden" role="status"></p>
+<div id="app" class="app hidden">
+  <section class="side">
+    <div class="head"><b>الخارجية</b><a id="toInternal" class="hidden" href="./">الداخلية</a><button id="settingsBtn" aria-label="الإعدادات">⚙</button><button id="addBtn" aria-label="زبون جديد">+</button></div>
+    <div class="search"><input id="q" type="search" placeholder="ابحث باسم أو هاتف أو رقم طلب" aria-label="بحث"></div>
+    <div class="list" id="list"></div>
+  </section>
+  <section class="chat">
+    <div class="head"><button id="back" aria-label="رجوع">→</button><b id="title">اختر زبوناً</b><button id="moreBtn" class="hidden" aria-label="خيارات البطاقة">⋯</button></div>
+    <div class="scroll" id="card"></div>
+  </section>
+</div>
+<dialog id="dialog"><div class="page" id="dialogBody"></div></dialog>
+<script type="module" src="./external.js"></script>
+</body>
+</html>

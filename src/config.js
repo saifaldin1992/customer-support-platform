@@ -1,4 +1,6 @@
 // Reads the environment and refuses to start when something that protects the service is missing.
+import { builtInApps } from './apps/index.js';
+
 export function loadConfig(env = process.env) {
   const secret = (name) => {
     const v = env[name] || '';
@@ -26,7 +28,10 @@ export function loadConfig(env = process.env) {
     firstResponseMinutes: num('SLA_FIRST_RESPONSE_MINUTES', 5),
     resolutionMinutes: num('SLA_RESOLUTION_MINUTES', 240),
     customerMessagesPerMinute: num('CUSTOMER_MESSAGES_PER_MINUTE', 20),
+    apps: builtInApps,
+    defaultCountryCode: env.DEFAULT_COUNTRY_CODE || '', // for phone numbers typed the local way
   };
+  if (config.defaultCountryCode && !/^[1-9]\d{0,2}$/.test(config.defaultCountryCode)) throw new Error('DEFAULT_COUNTRY_CODE must be 1 to 3 digits, without + or zeros');
   if (config.allowDemoLogin && env.NODE_ENV === 'production') throw new Error('ALLOW_DEMO_LOGIN is not allowed in production');
   if (new Set([config.jwtSecret, config.widgetSecret, config.integrationKey]).size < 3) throw new Error('Each secret must be different');
   return config;

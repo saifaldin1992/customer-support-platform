@@ -3,9 +3,10 @@
 A standalone messaging service for platforms that host many stores. It runs next to any platform, or inside a Node one,
 and belongs to none of them. It has two sections, each usable without the other:
 
-- **Internal (الداخلية)**: private messaging between the people of the platform. This is what the code does today.
-- **External (الخارجية)**: messaging apps such as WhatsApp, Instagram and Messenger, by hand or automatic. Next to be built.
-  Each app will be its own piece behind one common shape, so adding one does not change the rest.
+- **Internal (الداخلية)**: private messaging between the people of the platform. At `/`.
+- **External (الخارجية)**: reaching customers on WhatsApp, Instagram and Messenger. At `/external`. By hand today: pick a customer,
+  pick a ready text, and the app opens on your own phone. Automatic sending is not built yet.
+  Each app is one file in `src/apps/`, so adding one does not change the rest.
 
 ## Internal
 
@@ -18,6 +19,16 @@ and belongs to none of them. It has two sections, each usable without the other:
 | Customer and platform | an escalated `customer` chat | opens to the platform's staff when the store escalates it |
 
 Stores never see each other. These rules are enforced by Postgres row level security (`db/002_rls.sql`), not only by the code.
+
+## External, by hand
+
+- One card per customer with their number and accounts. The same number is never on two cards; staff decide when two cards are one person.
+- Ready texts fill themselves from the order (name, number, total, courier, date, tracking link). A blank with no value cannot be sent.
+- WhatsApp opens with the text written. Instagram and Messenger links cannot carry a text, so it is copied for pasting.
+- The log says who opened which message and when. It never claims a message was sent or arrived: a link cannot know. The person may say so.
+- A store's customers are visible to that store only, never to the platform's staff.
+
+To add an app, write a file like `src/apps/instagram.js` and list it in `src/apps/index.js`.
 
 ## Run it
 
@@ -48,15 +59,16 @@ The tests create and drop their own databases. Without a Postgres they fail; the
 ## What it does today
 
 Conversations of every kind above, internal notes, assignee, unread counts, search by customer, order or title, late-reply marking,
-tickets, knowledge articles, signed events to the host platform, an audit trail, and screens for phone and desktop (inbox, stores, chat bubble).
+tickets, knowledge articles, customer cards, ready texts and app links, signed events to the host platform, an audit trail,
+and screens for phone and desktop (internal, external, stores, chat bubble).
 
-Not built yet: images and files, live delivery (screens ask every few seconds), phone notifications, saved replies, message search,
+Not built yet: automatic sending and receiving on outside apps, images and files, live delivery (screens ask every few seconds), phone notifications, saved replies in the internal section, message search,
 business hours, ratings, reports, data export and deletion, English and Kurdish screens.
 
 ## Layout
 
 - `db/` schema, access rules, demo data
 - `src/` the service. `src/app.js` is the HTTP surface, `src/modules/` one file per area, `src/worker.js` background work
-- `public/` the inbox, the stores page and the chat bubble
+- `public/` the screens and the chat bubble
 - `tests/` run against a real Postgres
 - `docs/history/` review notes and checklists from the first version, kept as they were. `docs/spec/` designs that are not built yet

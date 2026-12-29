@@ -11,16 +11,24 @@ import { listConversations, openConversation, updateConversation, setParticipant
 import { listTickets, createTicket, moveTicket } from './modules/tickets.js';
 import { listArticles, createArticle, setArticleStatus } from './modules/knowledge.js';
 import { listTenants, createTenant, listMembers } from './modules/tenants.js';
+import { listReadyTexts, saveReadyText, removeReadyText } from './modules/ready_texts.js';
+import { createExternal } from './modules/external.js';
 import { putTenant, putMember, removeMember, staffSession, customerSession } from './modules/integration.js';
 
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
+  '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
 const MAX_BODY = 64 * 1024;
 
 export function createApp(pool, config, log = console) {
   const routes = [];
   const on = (method, path, who, run) => routes.push({ method, who, run, re: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) });
-  const staff = (r) => staffIdentity(pool, bearer(r.req), config.jwtSecret);
+  const person = (r) => staffIdentity(pool, bearer(r.req), config.jwtSecret);
+  // Each section has its own door, so a store can use one without the other.
+  const section = (name) => async (r) => { const ctx = await person(r); if (!ctx.sections[name]) fail(403, 'SECTION_OFF'); return ctx; };
+  const staff = section('internal');
+  const outside = section('externalManual');
+  const external = createExternal(pool, config);
   const customer = (r) => customerIdentity(pool, r.req.headers['x-widget-token'], config.widgetSecret);
   const platform = (r) => { if (!sameSecret(r.req.headers['x-integration-key'] || '', config.integrationKey)) fail(401, 'INVALID_INTEGRATION_KEY'); };
   const open = () => null;
@@ -31,7 +39,7 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/config', open, () => ({ allowDemoLogin: config.allowDemoLogin }));
 
   // Staff: people of a store or of the platform
-  on('GET', '/api/me', staff, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended }));
+  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections }));
   on('GET', '/api/members', staff, ({ ctx }) => listMembers(pool, ctx));
   on('GET', '/api/conversations', staff, ({ ctx, query }) => listConversations(pool, ctx, query));
   on('POST', '/api/conversations', staff, ({ ctx, body }) => openConversation(pool, ctx, body));
@@ -47,8 +55,28 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/knowledge', staff, ({ ctx }) => listArticles(pool, ctx));
   on('POST', '/api/knowledge', staff, ({ ctx, body }) => createArticle(pool, ctx, body));
   on('PATCH', '/api/knowledge/:id', staff, ({ ctx, p, body }) => setArticleStatus(pool, ctx, p.id, body));
-  on('GET', '/api/admin/tenants', staff, ({ ctx }) => listTenants(pool, ctx));
-  on('POST', '/api/admin/tenants', staff, ({ ctx, body }) => createTenant(pool, ctx, body));
+  on('GET', '/api/admin/tenants', person, ({ ctx }) => listTenants(pool, ctx));
+  on('POST', '/api/admin/tenants', person, ({ ctx, body }) => createTenant(pool, ctx, body));
+
+  // External section, by hand
+  on('GET', '/api/external/apps', outside, () => external.apps());
+  on('GET', '/api/external/contacts', outside, ({ ctx, query }) => external.listContacts(ctx, query));
+  on('POST', '/api/external/contacts', outside, ({ ctx, body }) => external.addContact(ctx, body));
+  on('GET', '/api/external/contacts/:id', outside, ({ ctx, p }) => external.getContact(ctx, p.id));
+  on('PATCH', '/api/external/contacts/:id', outside, ({ ctx, p, body }) => external.renameContact(ctx, p.id, body));
+  on('DELETE', '/api/external/contacts/:id', outside, ({ ctx, p }) => external.removeContact(ctx, p.id));
+  on('POST', '/api/external/contacts/:id/accounts', outside, ({ ctx, p, body }) => external.addAccount(ctx, p.id, body));
+  on('DELETE', '/api/external/contacts/:id/accounts/:accountId', outside, ({ ctx, p }) => external.removeAccount(ctx, p.id, p.accountId));
+  on('POST', '/api/external/contacts/:id/merge', outside, ({ ctx, p, body }) => external.mergeContacts(ctx, p.id, body));
+  on('POST', '/api/external/contacts/:id/preview', outside, ({ ctx, p, body }) => external.preview(ctx, p.id, body));
+  on('POST', '/api/external/contacts/:id/open', outside, (r) => external.open(r.ctx, r.p.id, r.body, key(r)));
+  on('PATCH', '/api/external/log/:id', outside, ({ ctx, p, body }) => external.saySent(ctx, p.id, body));
+  on('GET', '/api/external/ready-texts', outside, ({ ctx }) => listReadyTexts(pool, ctx));
+  on('POST', '/api/external/ready-texts', outside, ({ ctx, body }) => saveReadyText(pool, ctx, null, body));
+  on('PUT', '/api/external/ready-texts/:id', outside, ({ ctx, p, body }) => saveReadyText(pool, ctx, p.id, body));
+  on('DELETE', '/api/external/ready-texts/:id', outside, ({ ctx, p }) => removeReadyText(pool, ctx, p.id));
+  on('GET', '/api/external/store-accounts', outside, ({ ctx }) => external.storeAccounts(ctx));
+  on('PUT', '/api/external/store-accounts/:app', outside, ({ ctx, p, body }) => external.setStoreAccount(ctx, p.app, body));
 
   // Customer: one conversation, by the token the store's site received
   on('GET', '/api/widget/messages', customer, ({ ctx, query }) => listMessages(pool, ctx, ctx.conversationId, query));
@@ -60,6 +88,8 @@ export function createApp(pool, config, log = console) {
   on('PUT', '/api/integration/tenants/:ref', platform, ({ p, body }) => putTenant(pool, p.ref, body));
   on('PUT', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p, body }) => putMember(pool, p.ref, p.userRef, body));
   on('DELETE', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p }) => removeMember(pool, p.ref, p.userRef));
+  on('PUT', '/api/integration/tenants/:ref/contacts/:customerRef', platform, ({ p, body }) => external.putContact(p.ref, p.customerRef, body));
+  on('GET', '/api/integration/tenants/:ref/links', platform, ({ p, query }) => external.storeLinks(p.ref, query.text));
   on('POST', '/api/integration/staff-sessions', platform, ({ body }) => staffSession(pool, body, config));
   on('POST', '/api/integration/customer-sessions', platform, ({ body }) => customerSession(pool, body, config));
 

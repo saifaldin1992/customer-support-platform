@@ -8,7 +8,7 @@ import { fail } from '../errors.js';
 const actor = { side: 'system' };
 const text = (v, name, max = 200) => { const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!s || s.length > max) fail(400, `INVALID_${name}`); return s; };
 const optional = (v, name) => (v === undefined || v === null || v === '' ? null : text(v, name));
-const tenantByRef = async (c, ref) => (await c.query('SELECT id, name, type, status FROM support.tenants WHERE external_ref = $1', [ref])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
+const tenantByRef = async (c, ref) => (await c.query('SELECT id, name, type, status, internal_on FROM support.tenants WHERE external_ref = $1', [ref])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
 
 export async function putTenant(pool, ref, input) {
   text(ref, 'REF');
@@ -17,14 +17,17 @@ export async function putTenant(pool, ref, input) {
   const status = input.status || 'active';
   if (!['store', 'platform'].includes(type)) fail(400, 'INVALID_TYPE');
   if (!['active', 'suspended', 'archived'].includes(status)) fail(400, 'INVALID_STATUS');
+  const on = (v) => (v === undefined || typeof v === 'boolean' ? v ?? null : fail(400, 'INVALID_SECTION'));
+  const [internal, externalManual] = [on(input.sections?.internal), on(input.sections?.externalManual)]; // left out: stays as it is
   return asSystem(pool, async (c) => {
     const slug = `t-${crypto.createHash('sha256').update(ref).digest('hex').slice(0, 16)}`;
     const t = (await c.query(
-      `INSERT INTO support.tenants AS t (external_ref, slug, name, type, status) VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (external_ref) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = now() WHERE t.type = excluded.type
-       RETURNING id, name, type, status`, [ref, slug, name, type, status])).rows[0] || fail(409, 'TYPE_CANNOT_CHANGE');
+      `INSERT INTO support.tenants AS t (external_ref, slug, name, type, status, internal_on, external_manual_on) VALUES ($1,$2,$3,$4,$5,coalesce($6::boolean,TRUE),coalesce($7::boolean,TRUE))
+       ON CONFLICT (external_ref) DO UPDATE SET name = excluded.name, status = excluded.status, internal_on = coalesce($6::boolean, t.internal_on),
+         external_manual_on = coalesce($7::boolean, t.external_manual_on), updated_at = now() WHERE t.type = excluded.type
+       RETURNING id, name, type, status, internal_on, external_manual_on`, [ref, slug, name, type, status, internal, externalManual])).rows[0] || fail(409, 'TYPE_CANNOT_CHANGE');
     await audit(c, actor, t.id, 'tenant.put', 'tenant', t.id, null, { name, type, status });
-    return { tenantId: t.id, ref, name: t.name, type: t.type, status: t.status };
+    return { tenantId: t.id, ref, name: t.name, type: t.type, status: t.status, sections: { internal: t.internal_on, externalManual: t.external_manual_on } };
   });
 }
 
@@ -65,7 +68,7 @@ export async function customerSession(pool, input, config) {
   const context = optional(input.contextRef, 'CONTEXT_REF');
   return asSystem(pool, async (c) => {
     const tenant = await tenantByRef(c, text(input.tenantRef, 'TENANT_REF'));
-    if (tenant.type !== 'store' || tenant.status !== 'active') fail(403, 'TENANT_NOT_ACTIVE');
+    if (tenant.type !== 'store' || tenant.status !== 'active' || !tenant.internal_on) fail(403, 'TENANT_NOT_ACTIVE');
     const created = (await c.query(
       `INSERT INTO support.conversations (tenant_id, kind, channel, customer_ref, customer_name, context_ref) VALUES ($1,'customer','widget',$2,$3,$4)
        ON CONFLICT (tenant_id, customer_ref, coalesce(context_ref, '')) WHERE kind = 'customer' AND status <> 'closed' AND customer_ref IS NOT NULL DO NOTHING RETURNING id`,

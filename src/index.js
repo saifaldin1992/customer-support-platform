@@ -2,3 +2,4 @@
 export { createApp } from './app.js';
 export { loadConfig } from './config.js';
 export { startWorker, signWebhook } from './worker.js';
+export { builtInApps } from './apps/index.js';

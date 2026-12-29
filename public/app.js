@@ -31,7 +31,9 @@ $('demoBtn').onclick = async () => {
 
 const TABS = { member: [['customer', 'الزبائن'], ['support', 'المنصة'], ['team', 'الفريق']], platform: [['support', 'المتاجر'], ['customer', 'مُصعّدة'], ['team', 'الفريق']] };
 async function begin() {
-  me = await api('api/me'); members = (await api('api/members')).members;
+  me = await api('api/me');
+  if (!me.sections.internal) { location.replace(new URL('external', base)); return; }
+  $('toExternal').classList.toggle('hidden', !me.sections.externalManual || me.suspended); members = (await api('api/members')).members;
   $('signin').classList.add('hidden'); $('app').classList.remove('hidden'); $('tenant').textContent = me.tenantName;
   const tabs = me.suspended ? TABS.member.slice(1, 2) : TABS[me.side];
   $('tabs').replaceChildren(...tabs.map(([k, label]) => el('button', { textContent: label, onclick: () => pick(k), id: `tab-${k}` })));

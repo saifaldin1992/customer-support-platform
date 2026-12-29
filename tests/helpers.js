@@ -4,13 +4,14 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { builtInApps } from '../src/apps/index.js';
 
 const base = process.env.TEST_DATABASE_URL;
 if (!base) throw new Error('Set TEST_DATABASE_URL to a Postgres server where the tests may create databases');
 const at = (db) => { const u = new URL(base); u.pathname = `/${db}`; return u.href; };
 
 export const config = { jwtSecret: 'j'.repeat(32), widgetSecret: 'w'.repeat(32), integrationKey: 'i'.repeat(32), webhookUrl: '', webhookSecret: 's'.repeat(32), allowedOrigins: ['https://staff.example'],
-  allowDemoLogin: false, staffTokenTtlSec: 600, customerTokenTtlSec: 600, firstResponseMinutes: 5, resolutionMinutes: 240, customerMessagesPerMinute: 1000 };
+  allowDemoLogin: false, staffTokenTtlSec: 600, customerTokenTtlSec: 600, firstResponseMinutes: 5, resolutionMinutes: 240, customerMessagesPerMinute: 1000, apps: builtInApps, defaultCountryCode: '999' };
 
 export async function start(overrides = {}) {
   const name = `support_test_${crypto.randomBytes(5).toString('hex')}`;

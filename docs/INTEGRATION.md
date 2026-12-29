@@ -41,7 +41,7 @@ Decide who the customer is on your server, from their account or their private o
 
 ## 4. Hear about new messages
 
-Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `conversation.created`, `conversation.updated`, `conversation.late`, `message.created`.
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened`, `conversation.created`, `conversation.updated`, `conversation.late`, `message.created`.
 
 ```json
 {"id":"...","type":"message.created","tenantRef":"store-42","assignedToRef":"user-7","participantRefs":[],
@@ -50,6 +50,27 @@ Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `conversation.created`, `convers
 
 The text of a message is never in an event. Check `x-support-signature`: HMAC-SHA256 (hex) of `x-support-timestamp + "." + body`
 with `WEBHOOK_SECRET`, and refuse old timestamps. An event may arrive twice: keep its `id`. Failed deliveries are tried ten times, further and further apart.
+
+## 5. The external section
+
+Send a customer and their order whenever it is placed or changes. Repeating a call is safe.
+
+```http
+PUT /api/integration/tenants/store-42/contacts/customer-9
+{"name":"Sara","accounts":{"whatsapp":"PHONE","instagram":"USERNAME"},
+ "contextRef":"order-1042","facts":{"order_number":"1042","total":"25,000","courier_name":"","delivery_date":"","tracking_link":""}}
+```
+
+`facts` fill the ready texts; send only what you have, as people should read it. The answer lists in `skipped` any number that is not valid
+or already sits on another card. That never fails the call. Set `DEFAULT_COUNTRY_CODE` if your platform keeps local numbers.
+
+Staff open `https://SERVICE/external#token=TOKEN` with the same token as the inbox.
+
+`GET /api/integration/tenants/store-42/links?text=...` returns links for the store's page, so a customer can write first on the store's own accounts.
+The event `external.opened` says that a person opened a message. It is not proof that it was sent.
+
+Each section has its own switch per store: `PUT /tenants/store-42 {"name":"Rose Store","sections":{"internal":true,"externalManual":false}}`.
+Leave `sections` out and it stays as it is.
 
 ## Next to your platform, or inside it
 

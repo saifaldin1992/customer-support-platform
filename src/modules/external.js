@@ -1,0 +1,220 @@
+// The external section, by hand: a customer's card, a ready text, and a link that opens the app on the person's own phone.
+import { withIdentity, asSystem, audit, emit } from '../db.js';
+import { fail } from '../errors.js';
+import { readAll, fill, hasBlank, FACTS } from './ready_texts.js';
+
+const mayWrite = (ctx) => { if (ctx.role === 'viewer') fail(403, 'VIEWER_CANNOT_WRITE'); };
+const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
+const clean = (v, code, max = 200) => { const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!s || s.length > max) fail(400, code); return s; };
+
+export function createExternal(pool, config) {
+  const apps = new Map(config.apps.map((a) => [a.id, a]));
+  const appOf = (id) => apps.get(id) || fail(400, 'UNKNOWN_APP');
+  const addressFor = (app, raw) => app.address.clean(raw ?? '', config) || fail(400, 'INVALID_ADDRESS');
+  const describe = (a) => ({ id: a.id, label: a.label, carriesText: a.carriesText, addressLabel: a.address.label, addressHint: a.address.hint });
+
+  async function card(client, id, { lock = false } = {}) {
+    return (await client.query(`SELECT id, name, external_ref FROM support.contacts WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])).rows[0] || fail(404, 'CONTACT_NOT_FOUND');
+  }
+  const touch = (client, id) => client.query('UPDATE support.contacts SET updated_at = now() WHERE id = $1', [id]);
+
+  // Puts an address on a card. When another card of the store holds it, say whose, so a person can decide to merge.
+  async function attach(client, tenantId, contactId, app, address) {
+    const row = (await client.query('INSERT INTO support.contact_accounts (tenant_id, contact_id, app, address) VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id, app, address) DO NOTHING RETURNING id', [tenantId, contactId, app.id, address])).rows[0];
+    if (row) return { accountId: row.id };
+    const holder = (await client.query('SELECT a.id, c.id AS contact_id, c.name FROM support.contact_accounts a JOIN support.contacts c ON c.tenant_id = a.tenant_id AND c.id = a.contact_id WHERE a.tenant_id = $1 AND a.app = $2 AND a.address = $3', [tenantId, app.id, address])).rows[0];
+    return holder.contact_id === contactId ? { accountId: holder.id } : { heldBy: { contactId: holder.contact_id, name: holder.name } };
+  }
+
+  return {
+    apps: () => ({ apps: [...apps.values()].map(describe) }),
+
+    async listContacts(ctx, { q, cursor, limit }) {
+      const n = Math.min(Math.max(Number(limit) || 30, 1), 50);
+      let from = [null, null];
+      if (cursor) { try { from = JSON.parse(Buffer.from(cursor, 'base64url')); } catch { fail(400, 'INVALID_CURSOR'); } if (!Array.isArray(from) || from.length !== 2 || Number.isNaN(Date.parse(from[0]))) fail(400, 'INVALID_CURSOR'); }
+      const like = (s) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
+      const word = q ? String(q).trim().slice(0, 100) : '';
+      // A number typed the local way finds the stored one, and so does part of it.
+      const digits = apps.get('whatsapp')?.address.clean(word, config) || word.replace(/^0+/, '');
+      return withIdentity(pool, ctx, async (client) => {
+        const { rows } = await client.query(
+          `SELECT c.id, c.name, c.updated_at::text AS sort_key, (SELECT coalesce(json_agg(a.app ORDER BY a.created_at), '[]') FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id) AS apps,
+             (SELECT json_build_object('app', l.app, 'actorName', l.actor_name, 'openedAt', l.opened_at) FROM support.external_log l WHERE l.tenant_id = c.tenant_id AND l.contact_id = c.id ORDER BY l.opened_at DESC LIMIT 1) AS last
+           FROM support.contacts c
+           WHERE c.tenant_id = $1 AND ($2::text IS NULL OR c.name ILIKE $2 OR EXISTS (SELECT 1 FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id AND (a.address ILIKE $2 OR ($3::text IS NOT NULL AND a.address LIKE $3)))
+               OR EXISTS (SELECT 1 FROM support.contact_contexts x WHERE x.tenant_id = c.tenant_id AND x.contact_id = c.id AND (x.ref ILIKE $2 OR x.facts->>'order_number' ILIKE $2)))
+             AND ($4::timestamptz IS NULL OR (c.updated_at, c.id) < ($4::timestamptz, $5::uuid))
+           ORDER BY c.updated_at DESC, c.id DESC LIMIT ${n + 1}`, [ctx.tenantId, word ? like(word) : null, /^\d{3,}$/.test(digits) ? like(digits) : null, from[0], from[1]]);
+        const last = rows[n - 1];
+        return { contacts: rows.slice(0, n).map(({ sort_key, ...r }) => r), nextCursor: rows.length > n ? Buffer.from(JSON.stringify([last.sort_key, last.id])).toString('base64url') : null };
+      });
+    },
+
+    getContact: (ctx, id) => withIdentity(pool, ctx, async (client) => {
+      const c = await card(client, id);
+      const [accounts, contexts, log] = [
+        await client.query('SELECT id, app, address FROM support.contact_accounts WHERE contact_id = $1 ORDER BY created_at', [id]),
+        await client.query('SELECT ref, facts FROM support.contact_contexts WHERE contact_id = $1 ORDER BY updated_at DESC LIMIT 20', [id]),
+        await client.query('SELECT id, app, address, actor_id, actor_name, body, context_ref, said_sent, opened_at FROM support.external_log WHERE contact_id = $1 ORDER BY opened_at DESC LIMIT 50', [id]),
+      ];
+      return { id: c.id, name: c.name, accounts: accounts.rows, contexts: contexts.rows.map((x) => ({ ref: x.ref, orderNumber: x.facts.order_number || x.ref })),
+        log: log.rows.map((l) => ({ id: l.id, app: l.app, address: l.address, actorName: l.actor_name, mine: l.actor_id === ctx.userId, body: l.body, contextRef: l.context_ref, saidSent: l.said_sent, openedAt: l.opened_at })) };
+    }),
+
+    async addContact(ctx, input) {
+      mayWrite(ctx);
+      const name = clean(input.name, 'INVALID_NAME');
+      const app = input.app ? appOf(input.app) : null;
+      const address = app && addressFor(app, input.address);
+      return withIdentity(pool, ctx, async (client) => {
+        if (app) {
+          const held = (await client.query('SELECT contact_id FROM support.contact_accounts WHERE app = $1 AND address = $2', [app.id, address])).rows[0];
+          if (held) return { contactId: held.contact_id, existing: true };
+        }
+        const { id } = (await client.query('INSERT INTO support.contacts (tenant_id, name) VALUES ($1,$2) RETURNING id', [ctx.tenantId, name])).rows[0];
+        if (app && (await attach(client, ctx.tenantId, id, app, address)).heldBy) fail(409, 'ADDRESS_ON_ANOTHER_CARD');
+        await audit(client, ctx, ctx.tenantId, 'contact.create', 'contact', id, null, null);
+        return { contactId: id, existing: false };
+      });
+    },
+    async renameContact(ctx, id, input) {
+      mayWrite(ctx);
+      const name = clean(input.name, 'INVALID_NAME');
+      return withIdentity(pool, ctx, async (client) => { await card(client, id, { lock: true }); await client.query('UPDATE support.contacts SET name = $2, updated_at = now() WHERE id = $1', [id, name]); return { contactId: id, name }; });
+    },
+    async addAccount(ctx, id, input) {
+      mayWrite(ctx);
+      const app = appOf(input.app); const address = addressFor(app, input.address);
+      return withIdentity(pool, ctx, async (client) => {
+        await card(client, id, { lock: true });
+        const r = await attach(client, ctx.tenantId, id, app, address);
+        if (r.accountId) { await touch(client, id); await audit(client, ctx, ctx.tenantId, 'contact.link', 'contact', id, null, { app: app.id }); }
+        return r;
+      });
+    },
+    async removeAccount(ctx, id, accountId) {
+      mayWrite(ctx);
+      return withIdentity(pool, ctx, async (client) => {
+        const row = (await client.query('DELETE FROM support.contact_accounts WHERE contact_id = $1 AND id = $2 RETURNING app', [id, accountId])).rows[0];
+        if (!row) fail(404, 'ACCOUNT_NOT_FOUND');
+        await audit(client, ctx, ctx.tenantId, 'contact.unlink', 'contact', id, { app: row.app }, null);
+        return { removed: true };
+      });
+    },
+    // Two cards that a person says are one customer. Never done by itself: a shared name is no proof.
+    async mergeContacts(ctx, id, input) {
+      mayWrite(ctx);
+      const other = clean(input.from, 'INVALID_ID');
+      if (other === id) fail(400, 'SAME_CARD');
+      return withIdentity(pool, ctx, async (client) => {
+        for (const x of [id, other].sort()) await card(client, x, { lock: true }); // always in one order, so two merges cannot block each other
+        const [keep, gone] = [await card(client, id), await card(client, other)];
+        if (keep.external_ref && gone.external_ref) fail(409, 'BOTH_KNOWN_TO_PLATFORM');
+        await client.query('UPDATE support.contact_accounts SET contact_id = $1 WHERE contact_id = $2', [id, other]);
+        await client.query('UPDATE support.external_log SET contact_id = $1 WHERE contact_id = $2', [id, other]);
+        await client.query('INSERT INTO support.contact_contexts (tenant_id, contact_id, ref, facts, updated_at) SELECT tenant_id, $1, ref, facts, updated_at FROM support.contact_contexts WHERE contact_id = $2 ON CONFLICT DO NOTHING', [id, other]);
+        await client.query('DELETE FROM support.contacts WHERE id = $1', [other]);
+        await client.query('UPDATE support.contacts SET external_ref = coalesce(external_ref, $2), updated_at = now() WHERE id = $1', [id, gone.external_ref]);
+        await audit(client, ctx, ctx.tenantId, 'contact.merge', 'contact', id, null, { from: other });
+        return { contactId: id };
+      });
+    },
+    async removeContact(ctx, id) { // the customer's card, numbers and history, when they ask to be forgotten
+      manages(ctx);
+      return withIdentity(pool, ctx, async (client) => { await card(client, id, { lock: true }); await client.query('DELETE FROM support.contacts WHERE id = $1', [id]); await audit(client, ctx, ctx.tenantId, 'contact.remove', 'contact', id, null, null); return { removed: true }; });
+    },
+
+    async preview(ctx, id, input) {
+      return withIdentity(pool, ctx, async (client) => {
+        const c = await card(client, id);
+        const ready = (await readAll(client)).find((r) => r.id === input.readyTextId) || fail(404, 'READY_TEXT_NOT_FOUND');
+        const facts = input.contextRef ? (await client.query('SELECT facts FROM support.contact_contexts WHERE contact_id = $1 AND ref = $2', [id, String(input.contextRef)])).rows[0]?.facts || fail(404, 'CONTEXT_NOT_FOUND') : {};
+        return fill(ready.body, { ...facts, customer_name: c.name, store_name: ctx.tenantName });
+      });
+    },
+    // The link is built here from the very text that goes in the log, so the log says what the app was opened with.
+    async open(ctx, id, input, idempotencyKey) {
+      mayWrite(ctx);
+      if (!idempotencyKey || idempotencyKey.length > 200) fail(400, 'IDEMPOTENCY_KEY_REQUIRED');
+      const text = clean(input.text, 'EMPTY_BODY', 1500);
+      if (hasBlank(text)) fail(400, 'BLANK_LEFT');
+      return withIdentity(pool, ctx, async (client) => {
+        await card(client, id, { lock: true });
+        const account = (await client.query('SELECT app, address FROM support.contact_accounts WHERE contact_id = $1 AND id = $2', [id, input.accountId ?? null])).rows[0] || fail(404, 'ACCOUNT_NOT_FOUND');
+        const app = appOf(account.app);
+        const contextRef = input.contextRef ? clean(input.contextRef, 'INVALID_CONTEXT') : null;
+        const made = (await client.query(`INSERT INTO support.external_log (tenant_id, contact_id, app, address, actor_id, actor_name, body, context_ref, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+          ON CONFLICT (tenant_id, actor_id, idempotency_key) DO NOTHING RETURNING id`, [ctx.tenantId, id, app.id, account.address, ctx.userId, ctx.userName, text, contextRef, idempotencyKey])).rows[0];
+        const line = made || (await client.query('SELECT id, contact_id, address, app, body FROM support.external_log WHERE actor_id = $1 AND idempotency_key = $2', [ctx.userId, idempotencyKey])).rows[0];
+        if (!made && (line.contact_id !== id || line.app !== app.id || line.address !== account.address || line.body !== text)) fail(409, 'IDEMPOTENCY_KEY_USED');
+        if (made) {
+          await touch(client, id);
+          await emit(client, ctx.tenantId, 'external.opened', { contactId: id, app: app.id, contextRef, actorId: ctx.userId });
+          await audit(client, ctx, ctx.tenantId, 'external.open', 'contact', id, null, { app: app.id });
+        }
+        return { logId: line.id, url: app.chatLink(account.address, app.carriesText ? text : ''), carriesText: app.carriesText, profileUrl: app.profileLink?.(account.address) || null };
+      });
+    },
+    async saySent(ctx, logId, input) {
+      if (typeof input.sent !== 'boolean') fail(400, 'INVALID_VALUE');
+      return withIdentity(pool, ctx, async (client) => {
+        const row = (await client.query('UPDATE support.external_log SET said_sent = $2 WHERE id = $1 AND actor_id = $3 RETURNING id', [logId, input.sent, ctx.userId])).rows[0];
+        return row ? { logId: row.id, saidSent: input.sent } : fail(404, 'LOG_NOT_FOUND');
+      });
+    },
+
+    storeAccounts: (ctx) => withIdentity(pool, ctx, async (client) => ({ accounts: (await client.query('SELECT app, address FROM support.store_accounts ORDER BY app')).rows })),
+    async setStoreAccount(ctx, appId, input) {
+      manages(ctx);
+      const app = appOf(appId);
+      const address = input.address === null || input.address === '' ? null : addressFor(app, input.address);
+      return withIdentity(pool, ctx, async (client) => {
+        if (address) await client.query('INSERT INTO support.store_accounts (tenant_id, app, address) VALUES ($1,$2,$3) ON CONFLICT (tenant_id, app) DO UPDATE SET address = excluded.address', [ctx.tenantId, app.id, address]);
+        else await client.query('DELETE FROM support.store_accounts WHERE app = $1', [app.id]);
+        await audit(client, ctx, ctx.tenantId, 'store_account.set', 'tenant', ctx.tenantId, null, { app: app.id, set: address !== null });
+        return { app: app.id, address };
+      });
+    },
+
+    // Host platform's server: keeps a customer's card and an order's facts up to date. Safe to repeat.
+    async putContact(tenantRef, customerRef, input) {
+      const name = clean(input.name, 'INVALID_NAME');
+      if (input.accounts !== undefined && (typeof input.accounts !== 'object' || input.accounts === null)) fail(400, 'INVALID_ACCOUNTS');
+      const wanted = Object.entries(input.accounts || {}).filter(([, v]) => v !== null && v !== '').map(([app, raw]) => [appOf(app), raw]);
+      return asSystem(pool, async (client) => {
+        const tenant = (await client.query('SELECT id FROM support.tenants WHERE external_ref = $1', [tenantRef])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
+        const ref = clean(customerRef, 'INVALID_CUSTOMER_REF');
+        // Staff may have typed this customer in before the platform told us about them. The very same number or
+        // account is the same customer, so the platform takes that card over instead of starting a second one.
+        if (!(await client.query('SELECT 1 FROM support.contacts WHERE tenant_id = $1 AND external_ref = $2', [tenant.id, ref])).rows.length) {
+          for (const [app, raw] of wanted) {
+            const taken = (await client.query(`UPDATE support.contacts c SET external_ref = $4 FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id
+              AND c.tenant_id = $1 AND a.app = $2 AND a.address = $3 AND c.external_ref IS NULL RETURNING c.id`, [tenant.id, app.id, app.address.clean(raw, config), ref])).rows[0];
+            if (taken) break;
+          }
+        }
+        const { id } = (await client.query(`INSERT INTO support.contacts (tenant_id, external_ref, name) VALUES ($1,$2,$3)
+          ON CONFLICT (tenant_id, external_ref) DO UPDATE SET name = excluded.name, updated_at = now() RETURNING id`, [tenant.id, ref, name])).rows[0];
+        const skipped = []; // a bad number or one on another card never stops the platform from saving an order
+        for (const [app, raw] of wanted) {
+          const address = app.address.clean(raw, config);
+          const r = address ? await attach(client, tenant.id, id, app, address) : null;
+          if (!r?.accountId) skipped.push({ app: app.id, reason: address ? 'ADDRESS_ON_ANOTHER_CARD' : 'INVALID_ADDRESS' });
+        }
+        if (input.contextRef) {
+          const facts = Object.fromEntries(FACTS.filter((f) => input.facts?.[f] !== undefined && input.facts[f] !== null && input.facts[f] !== '').map((f) => [f, clean(input.facts[f], 'INVALID_FACT', 500)]));
+          await client.query(`INSERT INTO support.contact_contexts (tenant_id, contact_id, ref, facts) VALUES ($1,$2,$3,$4)
+            ON CONFLICT (tenant_id, contact_id, ref) DO UPDATE SET facts = excluded.facts, updated_at = now()`, [tenant.id, id, clean(input.contextRef, 'INVALID_CONTEXT'), JSON.stringify(facts)]);
+        }
+        return { contactId: id, skipped };
+      });
+    },
+    // Links for the store's own page: the customer presses one and writes first.
+    storeLinks: (tenantRef, text) => asSystem(pool, async (client) => {
+      const tenant = (await client.query('SELECT id FROM support.tenants WHERE external_ref = $1', [tenantRef])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
+      const { rows } = await client.query('SELECT app, address FROM support.store_accounts WHERE tenant_id = $1 ORDER BY app', [tenant.id]);
+      return { links: rows.filter((r) => apps.has(r.app)).map((r) => { const a = apps.get(r.app); return { app: a.id, label: a.label, url: a.chatLink(r.address, a.carriesText ? String(text || '').slice(0, 1000) : '') }; }) };
+    }),
+  };
+}
