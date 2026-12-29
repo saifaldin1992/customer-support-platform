@@ -124,12 +124,14 @@ export function createApp(pool, config, log = console) {
   // External section, automatic
   on('POST', '/api/external/contacts/:id/messages', automatic, (r) => auto.send(r.ctx, r.p.id, r.body, key(r)));
   on('POST', '/api/external/contacts/:id/read', automatic, ({ ctx, p }) => auto.markRead(ctx, p.id));
+  on('POST', '/api/external/contacts/:id/links/:app', automatic, ({ ctx, p }) => external.linkFor(ctx, p.id, p.app));
   on('PUT', '/api/external/contacts/:id/accounts/:accountId/consent', automatic, ({ ctx, p, body }) => auto.setConsent(ctx, p.id, p.accountId, body));
   on('POST', '/api/external/messages/:id/handled', outside, ({ ctx, p }) => auto.setHandled(ctx, p.id));
   on('GET', '/api/external/pictures/:id', outside, ({ ctx, p }) => auto.picture(ctx, p.id));
   on('GET', '/api/external/automatic', automatic, ({ ctx }) => auto.settings(ctx));
-  on('PUT', '/api/external/automatic', automatic, ({ ctx, body }) => auto.change(ctx, body));
-  on('POST', '/api/external/automatic/templates/:id', automatic, ({ ctx, p }) => auto.submitTemplate(ctx, p.id));
+  on('GET', '/api/external/automatic/apps', automatic, ({ ctx }) => auto.everyApp(ctx));
+  on('PUT', '/api/external/automatic', automatic, ({ ctx, query, body }) => auto.change(ctx, body, query.app));
+  on('POST', '/api/external/automatic/templates/:id', automatic, ({ ctx, p, query }) => auto.submitTemplate(ctx, p.id, query.app));
   // The app's own servers call these. The address goes in the provider's settings: https://SERVICE/api/hooks/whatsapp_cloud
   on('GET', '/api/hooks/:provider', open, ({ p, query }) => auto.hookChallenge(p.provider, query));
   on('POST', '/api/hooks/:provider', open, ({ req, p, body }) => auto.hook(p.provider, body, req.headers), readHook);
@@ -148,7 +150,7 @@ export function createApp(pool, config, log = console) {
   on('PUT', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p, body }) => putMember(pool, p.ref, p.userRef, body));
   on('DELETE', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p }) => removeMember(pool, p.ref, p.userRef));
   on('PUT', '/api/integration/tenants/:ref/contacts/:customerRef', platform, ({ p, body }) => external.putContact(p.ref, p.customerRef, body));
-  on('GET', '/api/integration/tenants/:ref/links', platform, ({ p, query }) => external.storeLinks(p.ref, query.text));
+  on('GET', '/api/integration/tenants/:ref/links', platform, ({ p, query }) => external.storeLinks(p.ref, query.text, query.customerRef));
   on('PUT', '/api/integration/tenants/:ref/channels/:app', platform, ({ p, body }) => auto.putChannel(p.ref, p.app, body));
   on('DELETE', '/api/integration/tenants/:ref/channels/:app', platform, ({ p }) => auto.removeChannel(p.ref, p.app));
   on('POST', '/api/integration/tenants/:ref/external-events', platform, ({ p, body }) => auto.report(p.ref, body));

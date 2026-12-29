@@ -10,7 +10,7 @@ import { fail } from '../errors.js';
 export const WEAK = 2; // this score and below opens a complaint
 const SHOWN = "interval '12 months'";
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 of them, none that look alike, and none that an app cuts off the end of a link
-const newCode = () => [...crypto.randomBytes(24)].map((b) => LETTERS[b & 31]).join(''); // 120 random bits
+export const newCode = () => [...crypto.randomBytes(24)].map((b) => LETTERS[b & 31]).join(''); // 120 random bits
 const urlOf = (config, code) => `${config.publicUrl}/rate#${code}`; // after the # so it stays out of every server's log
 const mayWrite = (ctx) => { if (ctx.role === 'viewer') fail(403, 'VIEWER_CANNOT_WRITE'); };
 const words = (v, max, code) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length > max) fail(400, code); return s || null; };

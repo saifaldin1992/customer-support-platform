@@ -3,17 +3,26 @@ import { withIdentity, asSystem, audit, emit } from '../db.js';
 import { fail } from '../errors.js';
 import { readAll, fill, hasBlank, asksRating, FACTS } from './ready_texts.js';
 import { windowEnds } from './automatic.js';
-import { linkForContact } from './ratings.js';
+import { linkForContact, newCode } from './ratings.js';
 
 const mayWrite = (ctx) => { if (ctx.role === 'viewer') fail(403, 'VIEWER_CANNOT_WRITE'); };
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
 const clean = (v, code, max = 200) => { const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!s || s.length > max) fail(400, code); return s; };
 
+// Everything of one card moves to another. The caller has decided that they are one person, and holds both.
+export async function mergeCards(client, keep, gone) {
+  await client.query('UPDATE support.contact_accounts SET contact_id = $1 WHERE contact_id = $2', [keep.id, gone.id]);
+  for (const t of ['external_log', 'external_messages', 'rating_links', 'ratings', 'tickets', 'contact_links']) await client.query(`UPDATE support.${t} SET contact_id = $1 WHERE contact_id = $2`, [keep.id, gone.id]);
+  await client.query('INSERT INTO support.contact_contexts (tenant_id, contact_id, ref, facts, updated_at) SELECT tenant_id, $1, ref, facts, updated_at FROM support.contact_contexts WHERE contact_id = $2 ON CONFLICT DO NOTHING', [keep.id, gone.id]);
+  await client.query('DELETE FROM support.contacts WHERE id = $1', [gone.id]);
+  await client.query('UPDATE support.contacts SET external_ref = coalesce(external_ref, $2), updated_at = now() WHERE id = $1', [keep.id, gone.external_ref]);
+}
+
 export function createExternal(pool, config) {
   const apps = new Map(config.apps.map((a) => [a.id, a]));
   const appOf = (id) => apps.get(id) || fail(400, 'UNKNOWN_APP');
   const addressFor = (app, raw) => app.address.clean(raw ?? '', config) || fail(400, 'INVALID_ADDRESS');
-  const describe = (a) => ({ id: a.id, label: a.label, carriesText: a.carriesText, addressLabel: a.address.label, addressHint: a.address.hint });
+  const describe = (a) => ({ id: a.id, label: a.label, carriesText: a.carriesText, comesBack: a.comesBack === true, addressLabel: a.address.label, addressHint: a.address.hint });
 
   async function card(client, id, { lock = false } = {}) {
     return (await client.query(`SELECT id, name, external_ref FROM support.contacts WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])).rows[0] || fail(404, 'CONTACT_NOT_FOUND');
@@ -28,10 +37,17 @@ export function createExternal(pool, config) {
     return holder.contact_id === contactId ? { accountId: holder.id } : { heldBy: { contactId: holder.contact_id, name: holder.name } };
   }
 
+  async function linkingUrl(client, tenantId, contactId, app) {
+    const own = (await client.query('SELECT address FROM support.store_accounts WHERE tenant_id = $1 AND app = $2', [tenantId, app.id])).rows[0]; if (!own || !app.comesBack) return null;
+    const made = (await client.query("SELECT code FROM support.contact_links WHERE tenant_id = $1 AND contact_id = $2 AND app = $3 AND used_at IS NULL AND expires_at > now() + interval '1 day' LIMIT 1", [tenantId, contactId, app.id])).rows[0];
+    const code = made?.code || newCode(); if (!made) await client.query('INSERT INTO support.contact_links (code, tenant_id, contact_id, app) VALUES ($1,$2,$3,$4)', [code, tenantId, contactId, app.id]);
+    return app.chatLink(own.address, '', code);
+  }
+
   return {
     apps: () => ({ apps: [...apps.values()].map(describe) }),
 
-    async listContacts(ctx, { q, cursor, limit }) {
+    async listContacts(ctx, { q, app, cursor, limit }) {
       const n = Math.min(Math.max(Number(limit) || 30, 1), 50);
       let from = [null, null];
       if (cursor) { try { from = JSON.parse(Buffer.from(cursor, 'base64url')); } catch { fail(400, 'INVALID_CURSOR'); } if (!Array.isArray(from) || from.length !== 2 || Number.isNaN(Date.parse(from[0]))) fail(400, 'INVALID_CURSOR'); }
@@ -49,8 +65,9 @@ export function createExternal(pool, config) {
            FROM support.contacts c
            WHERE c.tenant_id = $1 AND ($2::text IS NULL OR c.name ILIKE $2 OR EXISTS (SELECT 1 FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id AND (a.address ILIKE $2 OR ($3::text IS NOT NULL AND a.address LIKE $3)))
                OR EXISTS (SELECT 1 FROM support.contact_contexts x WHERE x.tenant_id = c.tenant_id AND x.contact_id = c.id AND (x.ref ILIKE $2 OR x.facts->>'order_number' ILIKE $2)))
+             AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM support.contact_accounts a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id AND a.app = $6))
              AND ($4::timestamptz IS NULL OR (c.updated_at, c.id) < ($4::timestamptz, $5::uuid))
-           ORDER BY c.updated_at DESC, c.id DESC LIMIT ${n + 1}`, [ctx.tenantId, word ? like(word) : null, /^\d{3,}$/.test(digits) ? like(digits) : null, from[0], from[1]]);
+           ORDER BY c.updated_at DESC, c.id DESC LIMIT ${n + 1}`, [ctx.tenantId, word ? like(word) : null, /^\d{3,}$/.test(digits) ? like(digits) : null, from[0], from[1], app || null]);
         const last = rows[n - 1];
         return { contacts: rows.slice(0, n).map(({ sort_key, ...r }) => r), nextCursor: rows.length > n ? Buffer.from(JSON.stringify([last.sort_key, last.id])).toString('base64url') : null };
       });
@@ -64,8 +81,8 @@ export function createExternal(pool, config) {
         await client.query('SELECT id, app, address, actor_id, actor_name, body, context_ref, said_sent, opened_at FROM support.external_log WHERE contact_id = $1 ORDER BY opened_at DESC LIMIT 50', [id]),
         await client.query('SELECT m.*, p.width, p.height FROM support.external_messages m LEFT JOIN support.external_pictures p ON p.tenant_id = m.tenant_id AND p.message_id = m.id WHERE m.contact_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 60', [id]),
       ];
-      return { id: c.id, name: c.name, accounts: accounts.rows.map((a) => { const p = config.providers.find((x) => x.app === a.app); return { id: a.id, app: a.app, address: a.address, consent: a.consent, stoppedByCustomer: a.consent === false && a.consent_from === 'customer', replyUntil: p ? windowEnds(p, a.last_in_at) : null, automatic: Boolean(p) }; }),
-        messages: messages.rows.reverse().map((m) => ({ id: m.id, app: m.app, mine: m.direction === 'out', kind: m.kind, body: m.body, actorName: m.actor_name, contextRef: m.context_ref, status: m.status, reason: m.reason, createdAt: m.created_at, picture: m.width ? { width: m.width, height: m.height } : null, loading: m.media_ref !== null })),
+      return { id: c.id, name: c.name, accounts: accounts.rows.map((a) => { const p = config.providers.find((x) => x.app === a.app); return { id: a.id, app: a.app, address: a.address, consent: a.consent, stoppedByCustomer: a.consent === false && a.consent_from === 'customer', replyUntil: p ? windowEnds(p, a.last_in_at) : null, automatic: Boolean(p), known: Boolean(a.user_ref || a.last_in_at) }; }),
+        messages: messages.rows.reverse().map((m) => ({ id: m.id, app: m.app, mine: m.direction === 'out', kind: m.kind, body: m.body, actorName: m.actor_name, contextRef: m.context_ref, status: m.status, reason: m.reason, createdAt: m.created_at, elsewhere: m.idempotency_key.startsWith('echo:'), picture: m.width ? { width: m.width, height: m.height } : null, loading: m.media_ref !== null })),
         contexts: contexts.rows.map((x) => ({ ref: x.ref, orderNumber: x.facts.order_number || x.ref })),
         log: log.rows.map((l) => ({ id: l.id, app: l.app, address: l.address, actorName: l.actor_name, mine: l.actor_id === ctx.userId, body: l.body, contextRef: l.context_ref, saidSent: l.said_sent, openedAt: l.opened_at })) };
     }),
@@ -119,12 +136,7 @@ export function createExternal(pool, config) {
         for (const x of [id, other].sort()) await card(client, x, { lock: true }); // always in one order, so two merges cannot block each other
         const [keep, gone] = [await card(client, id), await card(client, other)];
         if (keep.external_ref && gone.external_ref) fail(409, 'BOTH_KNOWN_TO_PLATFORM');
-        await client.query('UPDATE support.contact_accounts SET contact_id = $1 WHERE contact_id = $2', [id, other]);
-        await client.query('UPDATE support.external_log SET contact_id = $1 WHERE contact_id = $2', [id, other]);
-        for (const t of ['external_messages', 'rating_links', 'ratings', 'tickets']) await client.query(`UPDATE support.${t} SET contact_id = $1 WHERE contact_id = $2`, [id, other]);
-        await client.query('INSERT INTO support.contact_contexts (tenant_id, contact_id, ref, facts, updated_at) SELECT tenant_id, $1, ref, facts, updated_at FROM support.contact_contexts WHERE contact_id = $2 ON CONFLICT DO NOTHING', [id, other]);
-        await client.query('DELETE FROM support.contacts WHERE id = $1', [other]);
-        await client.query('UPDATE support.contacts SET external_ref = coalesce(external_ref, $2), updated_at = now() WHERE id = $1', [id, gone.external_ref]);
+        await mergeCards(client, keep, gone);
         await audit(client, ctx, ctx.tenantId, 'contact.merge', 'contact', id, null, { from: other });
         return { contactId: id };
       });
@@ -181,6 +193,12 @@ export function createExternal(pool, config) {
       });
     },
 
+    // A link for this customer: when they open it and write, their Instagram or Messenger account lands on this card and not on a new one.
+    async linkFor(ctx, id, appId) {
+      mayWrite(ctx); const app = appOf(appId);
+      return withIdentity(pool, ctx, async (client) => { await card(client, id, { lock: true }); return { url: await linkingUrl(client, ctx.tenantId, id, app) || fail(409, 'NO_STORE_ACCOUNT') }; });
+    },
+
     storeAccounts: (ctx) => withIdentity(pool, ctx, async (client) => ({ accounts: (await client.query('SELECT app, address FROM support.store_accounts ORDER BY app')).rows })),
     async setStoreAccount(ctx, appId, input) {
       manages(ctx);
@@ -232,11 +250,13 @@ export function createExternal(pool, config) {
         return { contactId: id, skipped };
       });
     },
-    // Links for the store's own page: the customer presses one and writes first.
-    storeLinks: (tenantRef, text) => asSystem(pool, async (client) => {
+    // Links for the store's own page: the customer presses one and writes first. With customerRef they are for that customer alone, and tie the account to their card.
+    storeLinks: (tenantRef, text, customerRef) => asSystem(pool, async (client) => {
       const tenant = (await client.query('SELECT id FROM support.tenants WHERE external_ref = $1', [tenantRef])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
       const { rows } = await client.query('SELECT app, address FROM support.store_accounts WHERE tenant_id = $1 ORDER BY app', [tenant.id]);
-      return { links: rows.filter((r) => apps.has(r.app)).map((r) => { const a = apps.get(r.app); return { app: a.id, label: a.label, url: a.chatLink(r.address, a.carriesText ? String(text || '').slice(0, 1000) : '') }; }) };
+      const contact = customerRef && (await client.query('SELECT id FROM support.contacts WHERE tenant_id = $1 AND external_ref = $2', [tenant.id, String(customerRef)])).rows[0]; const links = [];
+      for (const r of rows.filter((x) => apps.has(x.app))) { const a = apps.get(r.app); links.push({ app: a.id, label: a.label, url: (contact && await linkingUrl(client, tenant.id, contact.id, a)) || a.chatLink(r.address, a.carriesText ? String(text || '').slice(0, 1000) : '') }); }
+      return { links };
     }),
   };
 }

@@ -123,6 +123,22 @@ A customer must have agreed to be written to. Tell the service when they did, wi
 An agreement older than the customer's "stop" changes nothing.
 
 Events you may hear: `external.received`, `external.failed`, `external.stop_asked`, and `external.stopped` when the app refuses the store's account.
+### Automatic Instagram and Messenger
+
+Same idea, with these differences. Set `META_APP_SECRET` and `META_VERIFY_TOKEN` (one Meta app can serve all three). The webhook addresses are `https://SERVICE/api/hooks/instagram_page`
+and `https://SERVICE/api/hooks/messenger_page`. Subscribe Instagram to `messages`, `messaging_postbacks`, `messaging_referral` and `messaging_seen`; the Page to `messages`, `message_echoes`,
+`messaging_postbacks`, `messaging_referrals`, `message_deliveries` and `message_reads`. Meta must approve the app before people outside your team can write to it.
+
+```http
+PUT /api/integration/tenants/store-42/channels/instagram   {"provider":"instagram_page","accountRef":"INSTAGRAM_ACCOUNT_ID","businessRef":"FACEBOOK_PAGE_ID","address":"USERNAME","token":"PAGE_TOKEN"}
+PUT /api/integration/tenants/store-42/channels/messenger   {"provider":"messenger_page","accountRef":"FACEBOOK_PAGE_ID","address":"PAGE_USERNAME","token":"PAGE_TOKEN"}
+```
+
+- The customer writes first, and answers are free for 24 hours. An event is sent there only inside that time; it is never sent on two apps. Add `"app"` to an event to use one app only.
+- To tie a customer's account to their card, give them a link of their own: `GET .../links?customerRef=customer-9`. It works once, for 7 days, for whoever opens it, so send it to that customer only.
+- Trying it without an account: connect `"provider":"pretend_instagram"`, then play the customer:
+  `POST /api/hooks/pretend_instagram` with your `x-integration-key` and `[{"accountRef":"i1","userRef":"u1","name":"Sara","text":"Hello"}]`.
+
 If you mount the service behind `express.json()`, keep the raw bytes in `req.rawBody`: the webhook's signature covers them.
 
 Each section has its own switch per store: `PUT /tenants/store-42 {"name":"Rose Store","sections":{"internal":true,"externalManual":false}}`.

@@ -5,7 +5,7 @@ and belongs to none of them. It has two sections, each usable without the other:
 
 - **Internal (الداخلية)**: private messaging between the people of the platform. At `/`.
 - **External (الخارجية)**: reaching customers on WhatsApp, Instagram and Messenger. At `/external`. By hand: pick a customer,
-  pick a ready text, and the app opens on your own phone. Automatic, for WhatsApp: the service itself sends and receives.
+  pick a ready text, and the app opens on your own phone. Automatic: the service itself sends and receives, all apps in one inbox.
   Each app is one file in `src/apps/`, so adding one does not change the rest.
 
 ## Internal
@@ -49,19 +49,21 @@ One page for both sections, at `/ratings`, `/complaints` and `/numbers`.
 
 To add an app, write a file like `src/apps/instagram.js` and list it in `src/apps/index.js`.
 
-## External, automatic (WhatsApp)
+## External, automatic (WhatsApp, Instagram, Messenger)
 
 Off for every store until switched on (`externalAuto`), because the app charges for messages. The manual side works with or without it.
 
 - **Receiving**: a customer's message or picture opens their card, and staff answer from there.
-- **Answering**: any text for 24 hours after the customer last wrote, which is WhatsApp's rule. After that, only a ready text WhatsApp approved.
-- **By itself**: when your platform reports an event such as "on the way", the store's text for it goes out once.
+- **Answering**: any text for 24 hours after the customer last wrote, which is the apps' rule. After that, on WhatsApp only a ready text it approved; Instagram and Messenger have none, so staff write from their own phone or wait.
+- **One customer, several apps**: Instagram and Messenger show no phone number, so a link made for one customer brings their account to their card. An account that staff had already typed is recognised by its name.
+- **Answered elsewhere**: a reply given from Instagram or Messenger itself is shown here too. A message the customer takes back is erased.
+- **By itself**: when your platform reports an event such as "on the way", the store's text for it goes out once, on one app: free where the customer is talking to the store now, otherwise by WhatsApp's approved text.
 - **Agreement**: nobody is written to first without their agreement on record, and "stop" is obeyed at once.
 - **Cost**: a daily limit per store, a count of charged messages, and a text that WhatsApp prices as advertising is never sent unseen.
 - **When something is wrong**: a message that may not go is kept with the reason, for a person to send by hand. If the connection breaks while sending, the message is marked unknown and never sent twice.
 
-It was built from Meta's documentation (December 2026) and tested against a stand-in for Meta. It has not yet run against a real WhatsApp account.
-To see it without an account, set `PRETEND_PROVIDER=true` and `CHANNEL_SECRET`, and connect a store with `"provider":"pretend"` (see docs/INTEGRATION.md).
+It was built from Meta's documentation (December 2026) and tested against a stand-in for Meta. It has not yet run against a real account on any of the three.
+To see it without an account, set `PRETEND_PROVIDER=true` and `CHANNEL_SECRET`, and connect a store with `"provider":"pretend"`, `pretend_instagram` or `pretend_messenger` (see docs/INTEGRATION.md).
 
 Another app or another way to reach WhatsApp is one file in `src/providers/`.
 

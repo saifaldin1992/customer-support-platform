@@ -37,7 +37,7 @@ export function loadConfig(env = process.env) {
   if (env.PRETEND_PROVIDER === 'true' && env.NODE_ENV === 'production') throw new Error('PRETEND_PROVIDER is not allowed in production');
   config.providers = buildProviders(env);
   config.channelSecret = env.CHANNEL_SECRET ? secret('CHANNEL_SECRET') : ''; // seals the stores' access tokens
-  if (!config.channelSecret && (env.WHATSAPP_APP_SECRET || env.PRETEND_PROVIDER === 'true')) throw new Error('CHANNEL_SECRET must be set for the automatic external section');
+  if (!config.channelSecret && (env.WHATSAPP_APP_SECRET || env.META_APP_SECRET || env.PRETEND_PROVIDER === 'true')) throw new Error('CHANNEL_SECRET must be set for the automatic external section');
   const push = { publicKey: env.PUSH_PUBLIC_KEY || '', privateKey: env.PUSH_PRIVATE_KEY || '', subject: env.PUSH_CONTACT || '' };
   config.push = Object.values(push).some(Boolean) ? push : null; // without keys, phone notifications are simply off
   if (push.publicKey || push.privateKey || push.subject) {

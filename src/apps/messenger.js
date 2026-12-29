@@ -1,5 +1,5 @@
 export default {
-  id: 'messenger', label: 'ماسنجر', carriesText: false, // Meta does not say the text lands in the message box
+  id: 'messenger', label: 'ماسنجر', carriesText: false, comesBack: true, // Meta does not say the text lands in the message box
   address: {
     label: 'اسم الحساب أو الصفحة', hint: 'مثل my.page أو رابط الصفحة',
     clean(raw) {
@@ -7,6 +7,6 @@ export default {
       return /^[a-z0-9][a-z0-9.]{3,49}$/.test(name) && !name.endsWith('.php') ? name : null;
     },
   },
-  chatLink: (name) => `https://m.me/${name}`,
+  chatLink: (name, text, ref) => `https://m.me/${name}${ref ? `?ref=${ref}` : ''}`,
   profileLink: (name) => `https://www.facebook.com/${name}`,
 };

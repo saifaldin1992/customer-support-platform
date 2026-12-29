@@ -237,9 +237,9 @@ test('off by default, each side without the other, and a store that switches off
 
 test('the pretend provider never runs in production, and real use needs its secrets', () => {
   const base = { DATABASE_URL: 'x', JWT_SECRET: 'a'.repeat(32), WIDGET_SECRET: 'b'.repeat(32), INTEGRATION_KEY: 'c'.repeat(32) };
-  assert.deepEqual(loadConfig(base).providers.map((p) => [p.id, p.problems.length]), [['whatsapp_cloud', 2]]);
-  assert.throws(() => loadConfig({ ...base, PRETEND_PROVIDER: 'true', CHANNEL_SECRET: 'd'.repeat(32), NODE_ENV: 'production' })); assert.throws(() => loadConfig({ ...base, WHATSAPP_APP_SECRET: 'x' })); assert.throws(() => loadConfig({ ...base, CHANNEL_SECRET: 'short' }));
-  assert.equal(loadConfig({ ...base, PRETEND_PROVIDER: 'true', CHANNEL_SECRET: 'd'.repeat(32) }).providers.length, 2);
+  assert.deepEqual(loadConfig(base).providers.map((p) => [p.id, p.problems.length]), [['whatsapp_cloud', 2], ['instagram_page', 2], ['messenger_page', 2]]);
+  assert.throws(() => loadConfig({ ...base, PRETEND_PROVIDER: 'true', CHANNEL_SECRET: 'd'.repeat(32), NODE_ENV: 'production' })); for (const k of ['WHATSAPP_APP_SECRET', 'META_APP_SECRET']) assert.throws(() => loadConfig({ ...base, [k]: 'x' })); assert.throws(() => loadConfig({ ...base, CHANNEL_SECRET: 'short' }));
+  assert.equal(loadConfig({ ...base, PRETEND_PROVIDER: 'true', CHANNEL_SECRET: 'd'.repeat(32) }).providers.length, 6);
 });
 
 test('no request in this file ended in an unexpected error', () => assert.deepEqual(s.errors, []));

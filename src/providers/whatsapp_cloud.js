@@ -1,8 +1,7 @@
 // WhatsApp through Meta's Cloud API. Rules and shapes from Meta's documentation as read in December 2026:
 // developers.facebook.com/documentation/business-messaging/whatsapp (messages/send-messages, templates/overview,
 // webhooks/reference/messages, webhooks/create-webhook-endpoint, support/error-codes, business-scoped-user-ids).
-import crypto from 'node:crypto';
-import { sameSecret } from '../auth.js';
+import { graph, challenged, signed } from './meta.js';
 
 // Only answers that will not change by waiting stop a message or an account. Anything unlisted is a refusal of that message.
 const LATER = new Set([2, 4, 80007, 130429, 131000, 131016, 131056, 131057]);
@@ -10,16 +9,7 @@ const ACCOUNT = new Set([0, 3, 10, 190, 200, 368, 131005, 131031, 131042, 131045
 export const kindOf = (code) => (LATER.has(code) ? 'later' : ACCOUNT.has(code) ? 'account' : 'no');
 
 export function whatsappCloud(env, fetchFn = fetch) {
-  const root = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION || 'v26.0'}`;
-  const call = async (token, path, body) => {
-    const res = await fetchFn(`${root}/${path}`, { method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(20000), body: body && JSON.stringify(body),
-      headers: { authorization: `Bearer ${token}`, ...(body && { 'content-type': 'application/json' }) } });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data) return data;
-    if (data?.error) return { error: { kind: kindOf(Number(data.error.code)), code: String(data.error.code) } };
-    if (res.status === 429) return { error: { kind: 'later', code: 'HTTP_429' } };
-    throw new Error(`HTTP ${res.status}`); // no word from Meta itself: we cannot know
-  };
+  const call = graph(fetchFn, env.WHATSAPP_API_VERSION, kindOf);
   const inbound = (m) => {
     const said = { text: m.text?.body, button: m.button?.text, interactive: m.interactive?.button_reply?.title || m.interactive?.list_reply?.title }[m.type];
     if (m.type === 'image') return { kind: 'picture', text: m.image?.caption || '', mediaRef: m.image?.id };
@@ -45,8 +35,7 @@ export function whatsappCloud(env, fetchFn = fetch) {
         components: [{ type: 'BODY', text: t.body, ...(t.examples.length && { example: { body_text_named_params: t.examples.map(([param_name, example]) => ({ param_name, example })) } }) }] });
       return data.error ? data : { status: statusOf(data.status), category: String(data.category || 'UTILITY').toLowerCase() };
     },
-    challenge: (q) => (q['hub.mode'] === 'subscribe' && env.WHATSAPP_VERIFY_TOKEN && sameSecret(q['hub.verify_token'] || '', env.WHATSAPP_VERIFY_TOKEN) ? String(q['hub.challenge'] || '') : null),
-    authentic: (raw, headers) => Boolean(env.WHATSAPP_APP_SECRET) && sameSecret(headers['x-hub-signature-256'] || '', `sha256=${crypto.createHmac('sha256', env.WHATSAPP_APP_SECRET).update(raw).digest('hex')}`),
+    challenge: challenged(env.WHATSAPP_VERIFY_TOKEN), authentic: signed(env.WHATSAPP_APP_SECRET),
 
     parse(body) {
       const out = []; const at = (s) => new Date(Number(s) * 1000);
