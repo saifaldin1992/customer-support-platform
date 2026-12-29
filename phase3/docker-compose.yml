@@ -1,0 +1,50 @@
+services:
+  postgres-primary:
+    image: postgres:16
+    container_name: support-primary
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: support
+    ports:
+      - "5432:5432"
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=3
+      - -c
+      - synchronous_commit=remote_apply
+      - -c
+      - synchronous_standby_names=ANY 1 (support-replica)
+    volumes:
+      - pg-primary:/var/lib/postgresql/data
+
+  postgres-replica:
+    image: postgres:16
+    container_name: support-replica
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: support
+    ports:
+      - "5433:5432"
+    command:
+      - bash
+      - -c
+      - |
+        until pg_isready -h postgres-primary -U postgres; do sleep 1; done
+        rm -rf /var/lib/postgresql/data/*
+        PGPASSWORD=postgres pg_basebackup -h postgres-primary -U postgres -D /var/lib/postgresql/data -R -P -v
+        echo "primary_conninfo='host=postgres-primary port=5432 user=postgres password=postgres'" >> /var/lib/postgresql/data/postgresql.auto.conf
+        echo "primary_slot_name='replica_slot'" >> /var/lib/postgresql/data/postgresql.auto.conf
+        postgres -c hot_standby=on
+    depends_on:
+      - postgres-primary
+    volumes:
+      - pg-replica:/var/lib/postgresql/data
+
+volumes:
+  pg-primary:
+  pg-replica:

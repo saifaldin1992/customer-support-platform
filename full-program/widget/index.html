@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Chat Widget</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui}
+.bubble{position:fixed;bottom:20px;inset-inline-end:20px;width:60px;height:60px;border-radius:50%;background:#111827;color:#fff;border:0;font-size:24px;cursor:pointer}
+.panel{position:fixed;bottom:92px;inset-inline-end:20px;width:360px;max-width:92vw;height:480px;max-height:80vh;background:#fff;border:1px solid #e5e7eb;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.15)}
+.hidden{display:none}
+.head{background:#111827;color:#fff;padding:12px;font-weight:700}
+.msgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.msg{background:#f3f4f6;padding:8px 10px;border-radius:10px;max-width:85%}
+.msg.me{background:#111827;color:#fff;align-self:flex-end}
+.foot{display:flex;gap:8px;padding:10px;border-top:1px solid #e5e7eb}
+.foot input{flex:1;padding:10px;border:1px solid #d1d5db;border-radius:8px}
+.foot button{padding:10px 14px;background:#111827;color:#fff;border:0;border-radius:8px}
+.note{padding:8px 12px;font-size:12px;color:#4b5563;background:#fef3c7}
+</style></head>
+<body>
+<button class="bubble" id="bubble">💬</button>
+<div class="panel hidden" id="panel">
+  <div class="head">دردشة المتجر — Store Chat</div>
+  <div class="note">Widget uses scoped token per store. Customer cannot set tenant / role. Arabic RTL default.</div>
+  <div class="msgs" id="msgs"><div class="msg">أهلا بك! كيف أستطيع مساعدتك؟</div></div>
+  <div class="foot"><input id="input" placeholder="اكتب رسالتك..."><button id="send">Send</button></div>
+</div>
+<script>
+const bubble=document.getElementById('bubble'),panel=document.getElementById('panel');
+bubble.addEventListener('click',()=>panel.classList.toggle('hidden'));
+document.getElementById('send').addEventListener('click',()=>{
+  const inp=document.getElementById('input'),v=inp.value.trim();
+  if(!v) return;
+  const d=document.createElement('div');d.className='msg me';d.textContent=v;
+  document.getElementById('msgs').appendChild(d);
+  inp.value='';
+  // In production: POST to Widget API with widget token (see widget_api.ts)
+  // Customer message is validated server-side: body<=5000, locale ar/en, token expiry.
+  setTimeout(()=>{const r=document.createElement('div');r.className='msg';r.textContent='تم استلام رسالتك، سيرد عليك موظف قريبا.';document.getElementById('msgs').appendChild(r);},600);
+});
+</script>
+</body>
+</html>

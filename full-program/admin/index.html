@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform Admin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui}.layout{display:flex;min-height:100vh}
+aside{width:260px;background:#111827;color:#fff;padding:16px}main{flex:1;padding:16px;max-width:1000px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin:12px 0}
+button{padding:10px 14px;background:#111827;color:#fff;border:0;border-radius:8px;cursor:pointer}
+input,select{padding:8px;border:1px solid #d1d5db;border-radius:8px;width:100%;margin:6px 0}
+@media(max-width:768px){.layout{flex-direction:column}aside{width:100%}}
+</style></head>
+<body>
+<div class="layout">
+<aside><b>Platform Admin</b><p>إدارة المستأجرين والصلاحيات والتدقيق</p></aside>
+<main>
+<h1>Tenants</h1>
+<div class="card"><b>platform_tenant</b><div>Scope: platform, store_id: NULL, owns platform-support records</div></div>
+<div class="card"><b>store_tenant — Example Store</b><div>Scope: store, Delegated Access for merchants only</div></div>
+<h2>Create Tenant (Owner only)</h2>
+<div class="card"><input id="slug" placeholder="slug e.g. my-store"><input id="tname" placeholder="Tenant name"><select id="ttype"><option value="store">store</option><option value="platform">platform</option></select><button id="createBtn">Create Tenant</button><div id="res"></div></div>
+<h2>SLA Overview</h2>
+<div class="card">First Response target: 5 min | Resolution target: 4h | At Risk at 80% | Breached → Escalated + Audit + Notification<br>Run SLA Check via API: POST /api/sla/check (owner/admin only) — see sla.ts</div>
+<h2>Audit</h2>
+<div class="card">Audit is append-only. No UPDATE/DELETE for app role. Fail-Closed on COMMIT failure. View via: SELECT * FROM audit_log WHERE tenant_id=$1 ORDER BY created_at DESC;</div>
+</main>
+</div>
+<script>
+document.getElementById('createBtn').addEventListener('click',()=>{
+  const slug=document.getElementById('slug').value.trim(),name=document.getElementById('tname').value.trim();
+  if(!slug||!name){document.getElementById('res').textContent='Slug + name required';return;}
+  // Production: POST /api/admin/tenants with owner auth, INSERT INTO tenants, audit.
+  document.getElementById('res').textContent='Demo: tenant "'+slug+'" validated. Connect Admin API in production (owner only).';
+});
+</script>
+</body>
+</html>
