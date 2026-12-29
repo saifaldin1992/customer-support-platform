@@ -2,11 +2,12 @@
 import crypto from 'node:crypto';
 import { withIdentity, asSystem, audit, emit } from '../db.js';
 import { fail } from '../errors.js';
+import { queuePush } from './notifications.js';
 
 const STATUSES = ['open', 'pending', 'closed'];
 const isManager = (ctx) => ctx.role === 'owner' || ctx.role === 'admin';
 
-export async function listConversations(pool, ctx, { kind, status, assigned, q, cursor, limit }) {
+export async function listConversations(pool, ctx, { id, kind, status, assigned, q, cursor, limit }) {
   if (kind && !['customer', 'support', 'team'].includes(kind)) fail(400, 'INVALID_KIND');
   if (status && !STATUSES.includes(status)) fail(400, 'INVALID_STATUS');
   const n = Math.min(Math.max(Number(limit) || 30, 1), 50);
@@ -17,24 +18,25 @@ export async function listConversations(pool, ctx, { kind, status, assigned, q, 
   }
   const search = q ? `%${String(q).slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : null;
   const rows = await withIdentity(pool, ctx, async (client) => (await client.query(
-    `SELECT c.*, coalesce(c.last_message_at, c.created_at)::text AS sort_key, lm.body AS last_body, lm.sender_name AS last_sender, lm.visibility AS last_visibility,
+    `SELECT c.*, coalesce(c.last_message_at, c.created_at)::text AS sort_key, rt.score, rt.comment, lm.body AS last_body, lm.picture_id AS last_picture, lm.sender_name AS last_sender, lm.visibility AS last_visibility,
        (SELECT count(*) FROM (SELECT 1 FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id
-          AND m.sequence_number > coalesce(r.last_read_seq, 0) AND m.sender_id IS DISTINCT FROM $1::uuid LIMIT 100) x) AS unread
+          AND m.sequence_number > coalesce(r.last_read_seq, 0) AND m.sender_id IS DISTINCT FROM $1::uuid AND m.sender_side <> 'system' LIMIT 100) x) AS unread
      FROM support.conversations c
      LEFT JOIN support.conversation_reads r ON r.tenant_id = c.tenant_id AND r.conversation_id = c.id AND r.reader = $1::uuid::text
-     LEFT JOIN LATERAL (SELECT body, sender_name, visibility FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id
+     LEFT JOIN support.ratings rt ON rt.tenant_id = c.tenant_id AND rt.conversation_id = c.id
+     LEFT JOIN LATERAL (SELECT body, sender_name, visibility, picture_id FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sender_side <> 'system'
        ORDER BY sequence_number DESC LIMIT 1) lm ON TRUE
      WHERE ($2::text IS NULL OR c.kind = $2) AND ($3::text IS NULL OR c.status = $3) AND ($4::boolean IS NOT TRUE OR c.assigned_to = $1::uuid)
        AND ($5::text IS NULL OR c.customer_name ILIKE $5 OR c.context_ref ILIKE $5 OR c.title ILIKE $5)
-       AND ($6::timestamptz IS NULL OR (coalesce(c.last_message_at, c.created_at), c.id) < ($6::timestamptz, $7::uuid))
+       AND ($6::timestamptz IS NULL OR (coalesce(c.last_message_at, c.created_at), c.id) < ($6::timestamptz, $7::uuid)) AND ($8::uuid IS NULL OR c.id = $8::uuid)
      ORDER BY coalesce(c.last_message_at, c.created_at) DESC, c.id DESC LIMIT ${n + 1}`,
-    [ctx.userId, kind || null, status || null, assigned === 'me', search, from[0], from[1]])).rows);
+    [ctx.userId, kind || null, status || null, assigned === 'me', search, from[0], from[1], id || null])).rows);
   const page = rows.slice(0, n);
   const names = ctx.side === 'platform' ? await tenantNames(pool, page.map((r) => r.tenant_id)) : {};
   const last = page.at(-1);
   return {
     conversations: page.map((r) => ({ ...shape(r), store: ctx.side === 'platform' && r.tenant_id !== ctx.tenantId ? names[r.tenant_id] : undefined,
-      unread: Number(r.unread), lastMessage: r.last_body === null ? null : { body: r.last_body.slice(0, 140), senderName: r.last_sender, note: r.last_visibility === 'note' } })),
+      unread: Number(r.unread), rating: r.score ? { score: r.score, comment: r.comment } : null, lastMessage: r.last_body === null ? null : { hasPicture: r.last_picture !== null, body: r.last_body.slice(0, 140), senderName: r.last_sender, note: r.last_visibility === 'note' } })),
     nextCursor: rows.length > n ? Buffer.from(JSON.stringify([last.sort_key, last.id])).toString('base64url') : null,
   };
 }
@@ -85,7 +87,7 @@ async function insert(client, ctx, c, people = []) {
   return { conversationId: c.id, existing: false };
 }
 
-export async function updateConversation(pool, ctx, id, input) {
+export async function updateConversation(pool, ctx, id, input, config) {
   if (input.status !== undefined && !STATUSES.includes(input.status)) fail(400, 'INVALID_STATUS');
   return withIdentity(pool, ctx, async (client) => {
     const before = await lock(client, id);
@@ -99,10 +101,15 @@ export async function updateConversation(pool, ctx, id, input) {
       assigned_to: input.assignedTo === undefined ? before.assigned_to : input.assignedTo,
       escalated_at: input.escalated === undefined ? before.escalated_at : input.escalated ? before.escalated_at || new Date() : null,
     };
-    await client.query('UPDATE support.conversations SET status = $2, assigned_to = $3, escalated_at = $4, escalated_by = CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE coalesce(escalated_by, $5) END, updated_at = now() WHERE id = $1',
+    await client.query(
+      `UPDATE support.conversations SET status = $2::text, assigned_to = $3, escalated_at = $4, escalated_by = CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE coalesce(escalated_by, $5) END,
+         closed_at = CASE WHEN $2::text <> 'closed' THEN NULL WHEN status <> 'closed' THEN now() ELSE closed_at END, updated_at = now() WHERE id = $1`,
       [id, next.status, next.assigned_to, next.escalated_at, ctx.userId]);
     const view = (r) => ({ status: r.status, assignedTo: r.assigned_to, escalated: r.escalated_at !== null });
     await emit(client, before.tenant_id, 'conversation.updated', { conversationId: id, kind: before.kind, ...view(next) });
+    const tell = (reason) => queuePush(client, config, { tenantId: before.tenant_id, conversationId: id, reason, actorId: ctx.userId });
+    if (next.assigned_to && next.assigned_to !== before.assigned_to) await tell('assigned');
+    if (next.escalated_at && !before.escalated_at) await tell('escalated');
     await audit(client, ctx, before.tenant_id, 'conversation.update', 'conversation', id, view(before), view(next));
     return { conversationId: id, ...view(next) };
   });

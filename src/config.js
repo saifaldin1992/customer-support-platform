@@ -1,5 +1,6 @@
 // Reads the environment and refuses to start when something that protects the service is missing.
 import { builtInApps } from './apps/index.js';
+import { keysMatch } from './push.js';
 
 export function loadConfig(env = process.env) {
   const secret = (name) => {
@@ -31,6 +32,14 @@ export function loadConfig(env = process.env) {
     apps: builtInApps,
     defaultCountryCode: env.DEFAULT_COUNTRY_CODE || '', // for phone numbers typed the local way
   };
+  const push = { publicKey: env.PUSH_PUBLIC_KEY || '', privateKey: env.PUSH_PRIVATE_KEY || '', subject: env.PUSH_CONTACT || '' };
+  config.push = Object.values(push).some(Boolean) ? push : null; // without keys, phone notifications are simply off
+  if (push.publicKey || push.privateKey || push.subject) {
+    if (!keysMatch(push)) throw new Error('PUSH_PUBLIC_KEY and PUSH_PRIVATE_KEY must be a pair (npm run push-keys)');
+    if (!/^(mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/.test(push.subject)) throw new Error('PUSH_CONTACT must be mailto:... or https://...');
+  }
+  config.platformUrl = env.PLATFORM_URL || ''; // where people sign in again when their token ends
+  if (config.platformUrl && !/^https?:\/\/\S+$/.test(config.platformUrl)) throw new Error('PLATFORM_URL must be a web address');
   if (config.defaultCountryCode && !/^[1-9]\d{0,2}$/.test(config.defaultCountryCode)) throw new Error('DEFAULT_COUNTRY_CODE must be 1 to 3 digits, without + or zeros');
   if (config.allowDemoLogin && env.NODE_ENV === 'production') throw new Error('ALLOW_DEMO_LOGIN is not allowed in production');
   if (new Set([config.jwtSecret, config.widgetSecret, config.integrationKey]).size < 3) throw new Error('Each secret must be different');

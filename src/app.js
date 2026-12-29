@@ -11,18 +11,24 @@ import { listConversations, openConversation, updateConversation, setParticipant
 import { listTickets, createTicket, moveTicket } from './modules/tickets.js';
 import { listArticles, createArticle, setArticleStatus } from './modules/knowledge.js';
 import { listTenants, createTenant, listMembers } from './modules/tenants.js';
-import { listReadyTexts, saveReadyText, removeReadyText } from './modules/ready_texts.js';
+import { listReadyTexts, repliesFor, saveReadyText, removeReadyText } from './modules/ready_texts.js';
+import { addPicture, readPicture, MAX_PICTURE } from './modules/pictures.js';
+import { addDevice, removeDevice } from './modules/notifications.js';
+import { getHours, setHours } from './modules/hours.js';
+import { rate } from './modules/ratings.js';
 import { createExternal } from './modules/external.js';
 import { putTenant, putMember, removeMember, staffSession, customerSession } from './modules/integration.js';
 
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
   '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
+  '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/manifest+json'],
+  '/icon-192.png': ['icon-192.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
 const MAX_BODY = 64 * 1024;
 
 export function createApp(pool, config, log = console) {
   const routes = [];
-  const on = (method, path, who, run) => routes.push({ method, who, run, re: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) });
+  const on = (method, path, who, run, picture = false) => routes.push({ method, who, run, picture, re: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) });
   const person = (r) => staffIdentity(pool, bearer(r.req), config.jwtSecret);
   // Each section has its own door, so a store can use one without the other.
   const section = (name) => async (r) => { const ctx = await person(r); if (!ctx.sections[name]) fail(403, 'SECTION_OFF'); return ctx; };
@@ -36,19 +42,30 @@ export function createApp(pool, config, log = console) {
   const limited = rateLimiter(config.customerMessagesPerMinute);
 
   on('GET', '/health', open, async () => { await asSystem(pool, (c) => c.query('SELECT 1')); return { ok: true }; });
-  on('GET', '/api/config', open, () => ({ allowDemoLogin: config.allowDemoLogin }));
+  on('GET', '/api/config', open, () => ({ allowDemoLogin: config.allowDemoLogin, platformUrl: config.platformUrl || null }));
 
   // Staff: people of a store or of the platform
-  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections }));
+  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null }));
   on('GET', '/api/members', staff, ({ ctx }) => listMembers(pool, ctx));
   on('GET', '/api/conversations', staff, ({ ctx, query }) => listConversations(pool, ctx, query));
   on('POST', '/api/conversations', staff, ({ ctx, body }) => openConversation(pool, ctx, body));
-  on('PATCH', '/api/conversations/:id', staff, ({ ctx, p, body }) => updateConversation(pool, ctx, p.id, body));
+  on('PATCH', '/api/conversations/:id', staff, ({ ctx, p, body }) => updateConversation(pool, ctx, p.id, body, config));
   on('PUT', '/api/conversations/:id/participants/:userId', staff, ({ ctx, p }) => setParticipant(pool, ctx, p.id, p.userId, true));
   on('DELETE', '/api/conversations/:id/participants/:userId', staff, ({ ctx, p }) => setParticipant(pool, ctx, p.id, p.userId, false));
   on('GET', '/api/conversations/:id/messages', staff, ({ ctx, p, query }) => listMessages(pool, ctx, p.id, query));
   on('POST', '/api/conversations/:id/read', staff, ({ ctx, p, body }) => markRead(pool, ctx, p.id, body.seq));
-  on('POST', '/api/messages', staff, (r) => sendMessage(pool, r.ctx, { conversationId: r.body.conversationId, body: r.body.body, note: r.body.note === true, idempotencyKey: key(r) }, config));
+  on('POST', '/api/messages', staff, (r) => sendMessage(pool, r.ctx, { conversationId: r.body.conversationId, body: r.body.body, pictureId: r.body.pictureId, note: r.body.note === true, idempotencyKey: key(r) }, config));
+  on('POST', '/api/conversations/:id/pictures', staff, ({ ctx, p, query, body }) => addPicture(pool, ctx, p.id, query.note === '1', body), true);
+  on('GET', '/api/pictures/:id', staff, ({ ctx, p }) => readPicture(pool, ctx, p.id));
+  on('GET', '/api/conversations/:id/replies', staff, ({ ctx, p }) => repliesFor(pool, ctx, p.id));
+  on('GET', '/api/ready-texts', staff, ({ ctx }) => listReadyTexts(pool, ctx, 'internal'));
+  on('POST', '/api/ready-texts', staff, ({ ctx, body }) => saveReadyText(pool, ctx, 'internal', null, body));
+  on('PUT', '/api/ready-texts/:id', staff, ({ ctx, p, body }) => saveReadyText(pool, ctx, 'internal', p.id, body));
+  on('DELETE', '/api/ready-texts/:id', staff, ({ ctx, p }) => removeReadyText(pool, ctx, 'internal', p.id));
+  on('GET', '/api/hours', staff, ({ ctx }) => getHours(pool, ctx));
+  on('PUT', '/api/hours', staff, ({ ctx, body }) => setHours(pool, ctx, body));
+  on('POST', '/api/devices', staff, ({ ctx, body }) => addDevice(pool, ctx, config, body));
+  on('POST', '/api/devices/remove', staff, ({ ctx, body }) => removeDevice(pool, ctx, body));
   on('GET', '/api/tickets', staff, ({ ctx, query }) => listTickets(pool, ctx, query));
   on('POST', '/api/tickets', staff, ({ ctx, body }) => createTicket(pool, ctx, body));
   on('PATCH', '/api/tickets/:id', staff, ({ ctx, p, body }) => moveTicket(pool, ctx, p.id, body));
@@ -71,16 +88,19 @@ export function createApp(pool, config, log = console) {
   on('POST', '/api/external/contacts/:id/preview', outside, ({ ctx, p, body }) => external.preview(ctx, p.id, body));
   on('POST', '/api/external/contacts/:id/open', outside, (r) => external.open(r.ctx, r.p.id, r.body, key(r)));
   on('PATCH', '/api/external/log/:id', outside, ({ ctx, p, body }) => external.saySent(ctx, p.id, body));
-  on('GET', '/api/external/ready-texts', outside, ({ ctx }) => listReadyTexts(pool, ctx));
-  on('POST', '/api/external/ready-texts', outside, ({ ctx, body }) => saveReadyText(pool, ctx, null, body));
-  on('PUT', '/api/external/ready-texts/:id', outside, ({ ctx, p, body }) => saveReadyText(pool, ctx, p.id, body));
-  on('DELETE', '/api/external/ready-texts/:id', outside, ({ ctx, p }) => removeReadyText(pool, ctx, p.id));
+  on('GET', '/api/external/ready-texts', outside, ({ ctx }) => listReadyTexts(pool, ctx, 'external'));
+  on('POST', '/api/external/ready-texts', outside, ({ ctx, body }) => saveReadyText(pool, ctx, 'external', null, body));
+  on('PUT', '/api/external/ready-texts/:id', outside, ({ ctx, p, body }) => saveReadyText(pool, ctx, 'external', p.id, body));
+  on('DELETE', '/api/external/ready-texts/:id', outside, ({ ctx, p }) => removeReadyText(pool, ctx, 'external', p.id));
   on('GET', '/api/external/store-accounts', outside, ({ ctx }) => external.storeAccounts(ctx));
   on('PUT', '/api/external/store-accounts/:app', outside, ({ ctx, p, body }) => external.setStoreAccount(ctx, p.app, body));
 
   // Customer: one conversation, by the token the store's site received
   on('GET', '/api/widget/messages', customer, ({ ctx, query }) => listMessages(pool, ctx, ctx.conversationId, query));
-  on('POST', '/api/widget/messages', customer, (r) => { limited(r.ctx.conversationId); return sendMessage(pool, r.ctx, { conversationId: r.ctx.conversationId, body: r.body.body, idempotencyKey: key(r) }, config); });
+  on('POST', '/api/widget/messages', customer, (r) => { limited(r.ctx.conversationId); return sendMessage(pool, r.ctx, { conversationId: r.ctx.conversationId, body: r.body.body, pictureId: r.body.pictureId, idempotencyKey: key(r) }, config); });
+  on('POST', '/api/widget/pictures', customer, (r) => { limited(r.ctx.conversationId); return addPicture(pool, r.ctx, r.ctx.conversationId, false, r.body); }, true);
+  on('GET', '/api/widget/pictures/:id', customer, ({ ctx, p }) => readPicture(pool, ctx, p.id));
+  on('POST', '/api/widget/rating', customer, ({ ctx, body }) => rate(pool, ctx, body));
   on('POST', '/api/widget/read', customer, ({ ctx, body }) => markRead(pool, ctx, ctx.conversationId, body.seq));
   on('GET', '/api/widget/knowledge', customer, ({ ctx }) => listArticles(pool, ctx));
 
@@ -111,8 +131,11 @@ export function createApp(pool, config, log = console) {
       if (!found) return send(404, { error: 'NOT_FOUND' });
       const r = { req, query: Object.fromEntries(url.searchParams), p: decode(found.re.exec(url.pathname).groups) };
       r.ctx = await found.who(r);
-      r.body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJson(req) : {};
-      return send(200, await found.run(r));
+      r.body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await (found.picture ? readPictureBody(req) : readJson(req)) : {};
+      const out = await found.run(r);
+      if (!out?.file) return send(200, out);
+      res.writeHead(200, { 'content-type': out.type, 'cache-control': 'private, max-age=86400', vary: 'origin, authorization, x-widget-token', 'content-security-policy': "default-src 'none'; sandbox" });
+      return res.end(out.file);
     } catch (e) {
       const known = toAppError(e);
       if (!known) log.error(`[${requestId}]`, e);
@@ -126,13 +149,22 @@ const bearer = (req) => { const h = req.headers.authorization || ''; return h.st
 function decode(groups) {
   try { return Object.fromEntries(Object.entries(groups || {}).map(([k, v]) => [k, decodeURIComponent(v)])); } catch { return fail(400, 'INVALID_PATH'); }
 }
+async function collect(req, max) {
+  const chunks = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > max) fail(413, 'BODY_TOO_LARGE'); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+async function readPictureBody(req) {
+  if (!/^image\/jpeg\b/i.test(req.headers['content-type'] || '')) fail(415, 'JPEG_ONLY');
+  const data = Buffer.isBuffer(req.body) ? req.body : await collect(req, MAX_PICTURE);
+  return data.length > MAX_PICTURE ? fail(413, 'BODY_TOO_LARGE') : data;
+}
 async function readJson(req) {
   let value = req.body; // already parsed when mounted behind express.json()
   if (value === undefined) {
-    const chunks = []; let size = 0;
-    for await (const c of req) { size += c.length; if (size > MAX_BODY) fail(413, 'BODY_TOO_LARGE'); chunks.push(c); }
-    if (!size) return {};
-    try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail(400, 'INVALID_JSON'); }
+    const data = await collect(req, MAX_BODY);
+    if (!data.length) return {};
+    try { value = JSON.parse(data.toString('utf8')); } catch { fail(400, 'INVALID_JSON'); }
   }
   return value && typeof value === 'object' && !Array.isArray(value) ? value : fail(400, 'INVALID_JSON');
 }
@@ -150,7 +182,8 @@ function cors(req, res, path, allowed) {
 }
 async function page(res, [file, type]) {
   const data = await readFile(new URL(`../public/${file}`, import.meta.url));
-  res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'" });
+  if (file === 'picture.js') res.setHeader('access-control-allow-origin', '*'); // the chat bubble loads it from the store's page
+  res.writeHead(200, { 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'content-security-policy': "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'" });
   res.end(data);
 }
 // Counts per process. With several processes the real limit is this number times their count.

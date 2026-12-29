@@ -1,0 +1,16 @@
+// Shows notifications while the page is closed. It keeps no pages and no messages on the device.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', (e) => {
+  let n = {}; try { n = e.data.json(); } catch { /* shown as a plain notice below */ }
+  e.waitUntil(self.registration.showNotification(n.title || 'رسالة جديدة', { body: n.body || '', tag: n.tag || 'message', renotify: true, dir: 'rtl', lang: 'ar', icon: './icon-192.png', data: { conversation: n.conversation || null } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const id = e.notification.data?.conversation; const home = self.registration.scope;
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => new URL(c.url).pathname === new URL(home).pathname);
+    if (open) { await open.focus(); if (id) open.postMessage({ conversation: id }); return; }
+    await self.clients.openWindow(id ? `${home}#conversation=${id}` : home);
+  })());
+});

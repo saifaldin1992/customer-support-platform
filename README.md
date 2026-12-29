@@ -20,6 +20,14 @@ and belongs to none of them. It has two sections, each usable without the other:
 
 Stores never see each other. These rules are enforced by Postgres row level security (`db/002_rls.sql`), not only by the code.
 
+Made for daily work:
+
+- **Pictures** from the customer and the store. They are redrawn before sending, so the place where a photo was taken stays on the phone, and they are kept in the database under the same access rules as messages.
+- **Ready replies**, filled from the conversation and still editable. Nothing is sent until a person sends it.
+- **Phone notifications** for staff, without the text of the message. They go to whoever is responsible, and only to people who may open the conversation.
+- **Opening hours**: one automatic reply while the store is closed, and the night does not count as a late reply.
+- **Rating**: one question to the customer after a conversation is closed.
+
 ## External, by hand
 
 - One card per customer with their number and accounts. The same number is never on two cards; staff decide when two cards are one person.
@@ -59,11 +67,10 @@ The tests create and drop their own databases. Without a Postgres they fail; the
 ## What it does today
 
 Conversations of every kind above, internal notes, assignee, unread counts, search by customer, order or title, late-reply marking,
-tickets, knowledge articles, customer cards, ready texts and app links, signed events to the host platform, an audit trail,
+pictures, ready replies, phone notifications, opening hours, ratings, tickets, knowledge articles, customer cards, ready texts and app links, signed events to the host platform, an audit trail,
 and screens for phone and desktop (internal, external, stores, chat bubble).
 
-Not built yet: automatic sending and receiving on outside apps, images and files, live delivery (screens ask every few seconds), phone notifications, saved replies in the internal section, message search,
-business hours, ratings, reports, data export and deletion, English and Kurdish screens.
+Not built yet: automatic sending and receiving on outside apps, files other than pictures, live delivery (screens ask every few seconds), message search, reports, data export and deletion, English and Kurdish screens.
 
 ## Layout
 

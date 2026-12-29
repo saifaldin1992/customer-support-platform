@@ -27,8 +27,16 @@ input,select,textarea{min-height:44px;padding:10px;border:1px solid #d1d5db;bord
 .msg.mine{background:var(--ink);color:#fff;align-self:flex-end}
 .msg.note{background:var(--note);color:var(--ink);border-color:#fcd34d}
 .msg small{display:block;opacity:.7;font-size:12px}
-.foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}
+.foot{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}
 .foot textarea{flex:1;resize:none;height:44px}
+.foot .wide{flex:0 0 100%}
+#replies{max-height:140px;overflow:auto}
+#attached{display:flex;gap:10px;align-items:center}#attached img{height:72px;max-width:50%;border-radius:10px;object-fit:cover}
+.photo{display:block;padding:0;min-height:0;background:var(--soft);border-radius:10px;overflow:hidden;width:min(260px,60vw);margin:4px 0}.photo img{display:block;width:100%;height:100%;object-fit:cover}
+.photo.lost{padding:12px;color:var(--ink);height:auto!important;aspect-ratio:auto!important}
+#viewer{width:auto;max-width:96vw;max-height:94dvh;text-align:center;padding:10px}#viewer img{display:block;max-width:100%;max-height:calc(94dvh - 84px);margin:0 auto 10px}
+a.button{display:inline-block;padding:12px 18px;border-radius:10px;background:var(--ink);color:#fff;text-decoration:none}
+.day{display:grid;grid-template-columns:92px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}.day label{margin:0!important}.day input[type=checkbox]{width:20px;height:20px;min-height:0;vertical-align:middle}
 .empty{padding:32px;text-align:center;color:var(--muted)}
 .card{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
 .page{max-width:720px;margin:0 auto;padding:16px}.page label{display:block;margin:12px 0 4px}
@@ -46,3 +54,6 @@ input,select,textarea{min-height:44px;padding:10px;border:1px solid #d1d5db;bord
 .mini{min-height:36px;padding:4px 12px;font-size:14px}
 dialog{border:0;border-radius:16px;padding:0;width:min(480px,calc(100vw - 24px));max-height:85dvh}
 dialog h2{font-size:16px;margin:18px 0 6px}
+.hint{color:var(--muted);font-size:15px;margin:6px 0}
+dialog h1{font-size:20px;margin:4px 0 8px}
+@media(max-width:480px){.day input[type=time]{padding:8px}.day input[type=time]::-webkit-calendar-picker-indicator{display:none}}

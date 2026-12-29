@@ -1,7 +1,9 @@
-// Background work: hands events to the host platform and marks conversations whose reply is late.
+// Background work: rings phones, hands events to the host platform and marks conversations whose reply is late.
 // Safe to run in more than one process: rows are claimed, so two workers never take the same one at once.
 import crypto from 'node:crypto';
 import { asSystem, emit } from './db.js';
+import { sendNotifications } from './modules/notifications.js';
+import { prunePictures } from './modules/pictures.js';
 
 const MAX_ATTEMPTS = 10;
 export const signWebhook = (secret, timestamp, body) => crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
@@ -48,8 +50,9 @@ export function startWorker(pool, config, log = console) {
   let stopped = false; let timer = null; let lastSlow = 0; let running = Promise.resolve();
   const tick = async () => {
     try {
+      while (!stopped && (await sendNotifications(pool, config)) === 20);
       while (!stopped && (await deliverEvents(pool, config)) === 20);
-      if (Date.now() - lastSlow > 60000) { lastSlow = Date.now(); await markLateReplies(pool); await pruneEvents(pool); }
+      if (Date.now() - lastSlow > 60000) { lastSlow = Date.now(); await markLateReplies(pool); await pruneEvents(pool); await prunePictures(pool); }
     } catch (e) { log.error('worker:', e.message); }
     if (!stopped) timer = setTimeout(run, 2000);
   };

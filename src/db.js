@@ -25,6 +25,8 @@ export async function withIdentity(pool, ctx, fn) {
   }
 }
 
+// The rest of this transaction is the service's own work, such as an automatic reply to what the caller just wrote.
+export const continueAsSystem = (client) => client.query("SELECT set_config('support.side', 'system', true), set_config('support.user_id', '', true)");
 export const asSystem = (pool, fn) => withIdentity(pool, { side: 'system' }, fn);
 
 export function audit(client, ctx, tenantId, action, entityType, entityId, before, after) {

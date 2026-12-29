@@ -69,11 +69,14 @@ export async function customerSession(pool, input, config) {
   return asSystem(pool, async (c) => {
     const tenant = await tenantByRef(c, text(input.tenantRef, 'TENANT_REF'));
     if (tenant.type !== 'store' || tenant.status !== 'active' || !tenant.internal_on) fail(403, 'TENANT_NOT_ACTIVE');
-    const created = (await c.query(
+    // A chat closed in the last day is still the customer's: they can rate it, and writing in it opens it again.
+    const recent = (await c.query(`SELECT id FROM support.conversations WHERE tenant_id = $1 AND kind = 'customer' AND customer_ref = $2 AND coalesce(context_ref, '') = coalesce($3::text, '')
+      AND (status <> 'closed' OR closed_at > now() - interval '1 day') ORDER BY status = 'closed', created_at DESC LIMIT 1`, [tenant.id, customerRef, context])).rows[0];
+    const created = !recent && (await c.query(
       `INSERT INTO support.conversations (tenant_id, kind, channel, customer_ref, customer_name, context_ref) VALUES ($1,'customer','widget',$2,$3,$4)
        ON CONFLICT (tenant_id, customer_ref, coalesce(context_ref, '')) WHERE kind = 'customer' AND status <> 'closed' AND customer_ref IS NOT NULL DO NOTHING RETURNING id`,
       [tenant.id, customerRef, name, context])).rows[0];
-    const conversationId = created?.id || (await c.query(
+    const conversationId = recent?.id || created?.id || (await c.query(
       `SELECT id FROM support.conversations WHERE tenant_id = $1 AND kind = 'customer' AND status <> 'closed' AND customer_ref = $2 AND coalesce(context_ref, '') = coalesce($3::text, '')`,
       [tenant.id, customerRef, context])).rows[0].id;
     if (created) {

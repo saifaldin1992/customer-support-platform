@@ -2,12 +2,14 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>الداخلية</title><link rel="stylesheet" href="./styles.css">
+<title>الداخلية</title><meta name="theme-color" content="#111827">
+<link rel="manifest" href="./manifest.json"><link rel="icon" href="./icon-192.png"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <div id="signin" class="page hidden">
   <h1>الداخلية</h1>
   <p id="signinText">افتح الرسائل من منصتك.</p>
+  <p><a id="toPlatform" class="button hidden">افتح منصتك</a></p>
   <div id="demo" class="card hidden"><b>دخول تجريبي للتطوير فقط</b>
     <label for="who">ادخل بصفة</label>
     <select id="who">
@@ -18,7 +20,7 @@
 </div>
 <div id="app" class="app hidden">
   <section class="side">
-    <div class="head"><b id="tenant"></b><a id="toExternal" class="hidden" href="./external">الخارجية</a><button id="newBtn" aria-label="محادثة جديدة">+</button></div>
+    <div class="head"><b id="tenant"></b><a id="toExternal" class="hidden" href="./external">الخارجية</a><button id="settingsBtn" aria-label="الإعدادات">⚙</button><button id="newBtn" aria-label="محادثة جديدة">+</button></div>
     <div class="tabs" id="tabs"></div>
     <div class="search"><input id="q" type="search" placeholder="ابحث باسم أو رقم طلب" aria-label="بحث"></div>
     <div class="list" id="list"></div>
@@ -32,11 +34,15 @@
     </div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
     <form class="foot hidden" id="form">
-      <button type="button" class="plain" id="noteBtn" aria-pressed="false">ملاحظة</button>
+      <div class="chips wide hidden" id="replies"></div>
+      <div class="wide hidden" id="attached"><img id="attachedImg" alt="الصورة التي سترسلها"><button type="button" class="plain mini" id="dropPicture">أزل الصورة</button></div>
+      <div class="chips wide"><button type="button" class="plain mini" id="pictureBtn">صورة</button><button type="button" class="plain mini" id="readyBtn" aria-expanded="false">ردود جاهزة</button><button type="button" class="plain mini" id="noteBtn" aria-pressed="false">ملاحظة</button></div>
+      <input type="file" id="file" accept="image/*" class="hidden" aria-label="اختر صورة">
       <textarea id="text" maxlength="5000" placeholder="اكتب رسالتك" aria-label="الرسالة"></textarea><button>إرسال</button>
     </form>
   </section>
 </div>
+<dialog id="viewer" aria-label="الصورة"><img alt="الصورة بحجمها"><button class="plain">إغلاق</button></dialog>
 <dialog id="dialog"><form method="dialog" class="page" id="dialogForm"></form></dialog>
 <script type="module" src="./app.js"></script>
 </body>

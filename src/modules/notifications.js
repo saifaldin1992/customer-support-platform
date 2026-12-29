@@ -1,0 +1,86 @@
+// Phone notifications for staff: which devices asked, who should hear of what, and sending it.
+// A notification never carries the text of a message: a phone shows it on a locked screen.
+import { withIdentity, asSystem } from '../db.js';
+import { isPushEndpoint, isDeviceKey, sendPush } from '../push.js';
+import { fail } from '../errors.js';
+
+const GRACE_SECONDS = 6; // long enough for an open inbox to mark the message as read, so it does not ring too
+const MAX_ATTEMPTS = 5;
+
+export const queuePush = (client, config, job) => (config.push ? client.query(
+  `INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, due_at) VALUES ($1,$2,$3,$4,$5, now() + ${GRACE_SECONDS} * interval '1 second')`,
+  [job.tenantId, job.conversationId, job.seq || null, job.reason, job.actorId || null]) : null);
+
+// A browser has one address. Whoever is signed in on it now is who it belongs to: the previous person stops hearing there.
+export async function addDevice(pool, ctx, config, { endpoint, keys, hello }) {
+  if (!config.push) fail(404, 'NOTIFICATIONS_OFF');
+  if (typeof endpoint !== 'string' || endpoint.length > 2000 || !isPushEndpoint(endpoint) || !isDeviceKey(keys?.p256dh, keys?.auth)) fail(400, 'INVALID_DEVICE');
+  return asSystem(pool, async (c) => {
+    await c.query('DELETE FROM support.push_devices WHERE endpoint = $1', [endpoint]);
+    // Ten devices each is plenty; the oldest makes room.
+    await c.query('DELETE FROM support.push_devices WHERE id IN (SELECT id FROM support.push_devices WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC OFFSET 9)', [ctx.tenantId, ctx.userId]);
+    const { id } = (await c.query('INSERT INTO support.push_devices (tenant_id, user_id, endpoint, p256dh, auth) VALUES ($1,$2,$3,$4,$5) RETURNING id', [ctx.tenantId, ctx.userId, endpoint, keys.p256dh, keys.auth])).rows[0];
+    if (hello === true) await c.query("INSERT INTO support.push_jobs (tenant_id, reason, device_ids) VALUES ($1,'hello',$2::uuid[])", [ctx.tenantId, [id]]);
+    return { on: true };
+  });
+}
+export const removeDevice = (pool, ctx, { endpoint }) => asSystem(pool, async (c) => {
+  await c.query('DELETE FROM support.push_devices WHERE endpoint = $1 AND user_id = $2', [String(endpoint || ''), ctx.userId]);
+  return { on: false };
+});
+
+// First a wide net, then each person's own access rules decide (canSee), so a notification can never tell someone
+// about a conversation they could not open.
+const CANDIDATES = `SELECT d.id, d.endpoint, d.p256dh, d.auth, d.tenant_id, d.user_id, m.role, t.type, t.status, t.name AS tenant_name
+  FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id JOIN support.tenants t ON t.id = d.tenant_id
+  JOIN support.conversations c ON c.id = $1
+  LEFT JOIN support.conversation_reads r ON r.tenant_id = c.tenant_id AND r.conversation_id = c.id AND r.reader = d.user_id::text
+  WHERE t.internal_on AND t.status <> 'archived' AND d.user_id IS DISTINCT FROM $2::uuid AND ($4::uuid[] IS NULL OR d.id = ANY($4::uuid[]))
+    AND (m.role <> 'viewer' OR c.kind = 'team') AND (d.tenant_id = c.tenant_id OR t.type = 'platform')
+    AND CASE $3::text
+      WHEN 'assigned' THEN d.user_id = c.assigned_to
+      WHEN 'escalated' THEN d.tenant_id <> c.tenant_id AND c.escalated_at IS NOT NULL
+      ELSE coalesce(r.last_read_seq, 0) < $5::bigint AND (c.kind <> 'customer'
+        OR (d.tenant_id = c.tenant_id AND (c.assigned_to IS NULL OR c.assigned_to = d.user_id))
+        OR (d.tenant_id <> c.tenant_id AND EXISTS (SELECT 1 FROM support.messages x WHERE x.tenant_id = c.tenant_id AND x.conversation_id = c.id AND x.sender_id = d.user_id))) END`;
+const canSee = (pool, d, job) => withIdentity(pool, { side: d.type === 'platform' ? 'platform' : 'member', tenantId: d.tenant_id, userId: d.user_id, role: d.role, suspended: d.status === 'suspended' }, async (c) =>
+  (await c.query('SELECT 1 FROM support.conversations c WHERE c.id = $1 AND ($2::bigint IS NULL OR EXISTS (SELECT 1 FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sequence_number = $2::bigint))',
+    [job.conversation_id, job.sequence_number])).rows.length > 0);
+
+async function prepare(pool, job) {
+  if (job.reason === 'hello') {
+    const devices = await asSystem(pool, async (c) => (await c.query('SELECT id, endpoint, p256dh, auth FROM support.push_devices WHERE id = ANY($1::uuid[])', [job.device_ids])).rows);
+    return { devices, payload: { title: 'الإشعارات تعمل هنا', body: 'ستصلك إشارة عند كل رسالة جديدة.', tag: 'hello' } };
+  }
+  const found = await asSystem(pool, async (c) => ({
+    devices: (await c.query(CANDIDATES, [job.conversation_id, job.actor_id, job.reason, job.device_ids, job.sequence_number || 0])).rows,
+    about: (await c.query(`SELECT c.kind, c.customer_name, c.context_ref, c.title, t.name AS store, m.sender_name, m.sender_side FROM support.conversations c JOIN support.tenants t ON t.id = c.tenant_id
+      LEFT JOIN support.messages m ON m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sequence_number = $2 WHERE c.id = $1`, [job.conversation_id, job.sequence_number])).rows[0] }));
+  const devices = [];
+  for (const d of found.devices) if (await canSee(pool, d, job)) devices.push(d);
+  const a = found.about; const who = a?.kind === 'customer' ? a.customer_name || 'زبون' : a?.sender_name;
+  const title = { message: `رسالة من ${a?.sender_name || who}`, assigned: `أُسندت إليك محادثة ${who}`, escalated: `${a?.store} صعّد محادثة` }[job.reason];
+  const body = [a?.kind === 'customer' && a.context_ref && `طلب ${a.context_ref}`, a?.kind === 'team' ? a.title : a?.store].filter(Boolean).join(' · ');
+  return { devices, payload: { title, body, tag: job.conversation_id, conversation: job.conversation_id } };
+}
+
+export async function sendNotifications(pool, config, fetchFn = fetch) {
+  if (!config.push) return 0;
+  // Taken off the queue before sending: a phone that misses one after a crash is better than a phone that rings twice.
+  const jobs = await asSystem(pool, async (c) => (await c.query(
+    'DELETE FROM support.push_jobs WHERE id IN (SELECT id FROM support.push_jobs WHERE due_at <= now() ORDER BY due_at, id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *')).rows);
+  for (const job of jobs) {
+    const { devices, payload } = await prepare(pool, job);
+    const topic = job.conversation_id?.replaceAll('-', ''); // several waiting for one phone become the newest one
+    const results = await Promise.all(devices.map((d) => sendPush(d, payload, config.push, topic, fetchFn)));
+    const by = (what) => devices.filter((_, i) => results[i] === what).map((d) => d.id);
+    const [gone, later] = [by('gone'), by('later')];
+    await asSystem(pool, async (c) => {
+      if (gone.length) await c.query('DELETE FROM support.push_devices WHERE id = ANY($1::uuid[])', [gone]);
+      if (later.length && job.attempts + 1 < MAX_ATTEMPTS) await c.query(
+        "INSERT INTO support.push_jobs (tenant_id, conversation_id, sequence_number, reason, actor_id, device_ids, attempts, due_at) VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7::int, now() + power(4, $7::int) * 5 * interval '1 second')",
+        [job.tenant_id, job.conversation_id, job.sequence_number, job.reason, job.actor_id, later, job.attempts + 1]);
+    });
+  }
+  return jobs.length;
+}

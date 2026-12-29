@@ -11,7 +11,7 @@ if (!base) throw new Error('Set TEST_DATABASE_URL to a Postgres server where the
 const at = (db) => { const u = new URL(base); u.pathname = `/${db}`; return u.href; };
 
 export const config = { jwtSecret: 'j'.repeat(32), widgetSecret: 'w'.repeat(32), integrationKey: 'i'.repeat(32), webhookUrl: '', webhookSecret: 's'.repeat(32), allowedOrigins: ['https://staff.example'],
-  allowDemoLogin: false, staffTokenTtlSec: 600, customerTokenTtlSec: 600, firstResponseMinutes: 5, resolutionMinutes: 240, customerMessagesPerMinute: 1000, apps: builtInApps, defaultCountryCode: '999' };
+  allowDemoLogin: false, staffTokenTtlSec: 600, customerTokenTtlSec: 600, firstResponseMinutes: 5, resolutionMinutes: 240, customerMessagesPerMinute: 1000, apps: builtInApps, defaultCountryCode: '999', push: null, platformUrl: '' };
 
 export async function start(overrides = {}) {
   const name = `support_test_${crypto.randomBytes(5).toString('hex')}`;
@@ -31,10 +31,15 @@ export async function start(overrides = {}) {
     const text = await res.text();
     return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
   };
+  const upload = async (path, bytes, headers, type = 'image/jpeg') => {
+    const res = await fetch(url + path, { method: 'POST', body: bytes, headers: { 'content-type': type, ...headers } });
+    return { status: res.status, body: await res.json() };
+  };
+  const picture = async (path, headers) => { const res = await fetch(url + path, { headers }); return { status: res.status, headers: res.headers, bytes: Buffer.from(await res.arrayBuffer()) }; };
   const host = (method, path, body) => call(method, `/api/integration${path}`, { key: cfg.integrationKey, body });
   const login = async (tenantRef, userRef) => (await host('POST', '/staff-sessions', { tenantRef, userRef })).body.token;
   const chat = async (tenantRef, customerRef, contextRef) => (await host('POST', '/customer-sessions', { tenantRef, customerRef, customerName: 'Customer', contextRef })).body;
-  return { pool, url, call, host, login, chat, config: cfg, errors,
+  return { pool, url, call, upload, picture, host, login, chat, config: cfg, errors,
     db: (sql, p) => pool.query(sql, p), // as the login role; on a superuser this bypasses the policies, for checking only
     stop: async () => { server.closeAllConnections(); await new Promise((ok) => server.close(ok)); await pool.end(); await root.query(`DROP DATABASE ${name} WITH (FORCE)`); await root.end(); } };
 }

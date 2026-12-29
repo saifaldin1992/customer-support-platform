@@ -39,9 +39,12 @@ Decide who the customer is on your server, from their account or their private o
 <script>SupportChat.open({ token: TOKEN, getToken: () => fetch('/my-chat-token').then((r) => r.text()) })</script>
 ```
 
+The bubble shows pictures from memory. If your pages set a Content-Security-Policy, allow `blob:` in `img-src`, and the service's address in `script-src` and `connect-src`.
+A chat that was closed less than a day ago is returned again, so the customer can rate it or go on in it.
+
 ## 4. Hear about new messages
 
-Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened`, `conversation.created`, `conversation.updated`, `conversation.late`, `message.created`.
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened`, `conversation.created`, `conversation.updated`, `conversation.late`, `conversation.rated`, `message.created`.
 
 ```json
 {"id":"...","type":"message.created","tenantRef":"store-42","assignedToRef":"user-7","participantRefs":[],
@@ -50,6 +53,16 @@ Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened`, `conversation
 
 The text of a message is never in an event. Check `x-support-signature`: HMAC-SHA256 (hex) of `x-support-timestamp + "." + body`
 with `WEBHOOK_SECRET`, and refuse old timestamps. An event may arrive twice: keep its `id`. Failed deliveries are tried ten times, further and further apart.
+
+### Phone notifications
+
+For staff there are two ways, and you can use both:
+
+- **From the service itself.** Run `npm run push-keys`, put the pair and `PUSH_CONTACT` in the environment, and serve the service over HTTPS. Each person switches notifications on
+  once per device, under ⚙ in the inbox. On an iPhone, Apple allows this only after the page is added to the Home Screen and opened from there; set `PLATFORM_URL` so they can sign in from that icon.
+- **From your platform**, with the events above, if your own app already sends notifications.
+
+Customers are notified by your platform: on `message.created` with `senderSide` other than `customer` and `visibility` `public`.
 
 ## 5. The external section
 
@@ -102,4 +115,9 @@ If the service connects with a different login, grant it that role: `GRANT suppo
 | `GET /api/conversations/:id/messages?after=&before=` | messages by number |
 | `POST /api/messages` | `{"conversationId","body","note"}` with an `idempotency-key` header: a retry with the same key is one message |
 | `POST /api/conversations/:id/read` | `{"seq":12}` |
+| `POST /api/conversations/:id/pictures` | the body is a JPEG up to 2 MB (`?note=1` for an internal note). Send the returned `pictureId` with `POST /api/messages` |
+| `GET /api/pictures/:id` | the picture, with the same token |
+| `GET /api/conversations/:id/replies` | ready replies filled for this conversation, `missing` names blanks that are left |
+| `/api/ready-texts`, `GET` and `PUT /api/hours` | ready replies and opening hours (changes by owner and admins) |
+| `POST /api/devices`, `POST /api/devices/remove` | a browser's push subscription |
 | `/api/tickets`, `/api/knowledge`, `/api/admin/tenants` | tickets, articles, stores (platform owner) |
