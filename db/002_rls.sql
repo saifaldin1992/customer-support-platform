@@ -3,8 +3,10 @@
 -- (see src/db.js). The role owns nothing and is no superuser, so these policies always apply to it.
 -- With no identity set, every policy answers "no rows".
 
+-- A role belongs to the whole Postgres server, so another database there may be creating it at this very moment.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'support_app') THEN CREATE ROLE support_app NOLOGIN; END IF;
+EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
 END $$;
 -- The login role must be able to switch to it. Creating a role does not give that by itself (Postgres 16 and later).
 DO $$ BEGIN

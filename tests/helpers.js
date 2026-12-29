@@ -16,8 +16,9 @@ export async function start(overrides = {}) {
   const name = `support_test_${crypto.randomBytes(5).toString('hex')}`;
   const root = new pg.Client({ connectionString: base }); await root.connect();
   await root.query(`CREATE DATABASE ${name}`);
-  execFileSync(process.execPath, ['scripts/migrate.js'], { env: { ...process.env, DATABASE_URL: at(name) }, stdio: ['ignore', 'ignore', 'inherit'] });
+  try { execFileSync(process.execPath, ['scripts/migrate.js'], { env: { ...process.env, DATABASE_URL: at(name) }, stdio: ['ignore', 'ignore', 'inherit'] }); } catch (e) { await root.end(); throw e; }
   const pool = new pg.Pool({ connectionString: at(name), max: 5, connectionTimeoutMillis: 5000 });
+  pool.on('error', () => {}); // dropping the test database cuts idle connections
   const errors = [];
   const cfg = { ...config, ...overrides };
   const server = http.createServer(createApp(pool, cfg, { error: (...a) => errors.push(a) }));
