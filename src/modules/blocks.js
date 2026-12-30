@@ -20,7 +20,8 @@ export const listBlocked = (pool, ctx) => withIdentity(pool, ctx, async (client)
 export async function unblockCustomer(pool, ctx, input) {
   if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN');
   return withIdentity(pool, ctx, async (client) => {
-    const gone = (await client.query('DELETE FROM support.blocked_customers WHERE tenant_id = $1 AND customer_ref = $2', [ctx.tenantId, String(input.customerRef || '')])).rowCount;
+    const ref = input.conversationId ? (await client.query('SELECT customer_ref FROM support.conversations WHERE id = $1 AND tenant_id = $2', [input.conversationId, ctx.tenantId])).rows[0]?.customer_ref : input.customerRef;
+    const gone = (await client.query('DELETE FROM support.blocked_customers WHERE tenant_id = $1 AND customer_ref = $2', [ctx.tenantId, String(ref || '')])).rowCount;
     if (gone) await audit(client, ctx, ctx.tenantId, 'customer.unblock', 'tenant', ctx.tenantId, null, null);
     return { blocked: false };
   });

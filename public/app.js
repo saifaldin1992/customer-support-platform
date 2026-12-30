@@ -1,7 +1,7 @@
 // Staff inbox. The host platform opens this page with a staff token in the address fragment (#token=...),
 // which browsers never send to a server; it is moved to this tab's memory at once.
 import { toJpeg } from './picture.js';
-import { $, el, icon, button, switchBox, notice, clock, dayName, say, sure, paintBar, initial, rail, askStars } from './ui.js';
+import { $, el, icon, button, switchBox, notice, clock, dayName, say, sure, paintBar, initial, rail, askStars, counted } from './ui.js';
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.get('token')) { sessionStorage.setItem('staffToken', fragment.get('token')); history.replaceState(null, '', location.pathname + location.search); }
 const settingsNext = fragment.get('settings'); if (settingsNext) history.replaceState(null, '', location.pathname + location.search);
@@ -18,7 +18,7 @@ async function api(path, { method = 'GET', body, key } = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'FAILED'), { status: res.status });
   return data;
 }
-const errors = { INVALID_ARTICLE: 'اكتب السؤال وجوابه.', RATING_LINKS_OFF: 'روابط التقييم غير مشغّلة في هذه المنصة بعد.', EMPTY_TITLE: 'اكتب عنوان الشكوى.', NOT_ASKED: 'وصل تقييم هذه المحادثة من قبل.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط', FORBIDDEN: 'هذه الخطوة ليست ضمن صلاحيتك', CONVERSATION_NOT_FOUND: 'لم تعد هذه المحادثة متاحة لك', BODY_TOO_LARGE: 'الصورة كبيرة جداً. اختر صورة أصغر.', INVALID_HOURS: 'اختر يوماً واحداً على الأقل، ووقت البداية والنهاية لكل يوم.', AWAY_TEXT_TOO_LONG: 'اجعل الرد التلقائي أقصر من 500 حرف.',
+const errors = { TOO_MANY_REPORTS: 'أرسلت بلاغات كثيرة اليوم. حاول غداً.', INVALID_ARTICLE: 'اكتب السؤال وجوابه.', RATING_LINKS_OFF: 'روابط التقييم غير مشغّلة في هذه المنصة بعد.', EMPTY_TITLE: 'اكتب عنوان الشكوى.', NOT_ASKED: 'وصل تقييم هذه المحادثة من قبل.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط', FORBIDDEN: 'هذه الخطوة ليست ضمن صلاحيتك', CONVERSATION_NOT_FOUND: 'لم تعد هذه المحادثة متاحة لك', BODY_TOO_LARGE: 'الصورة كبيرة جداً. اختر صورة أصغر.', INVALID_HOURS: 'اختر يوماً واحداً على الأقل، ووقت البداية والنهاية لكل يوم.', AWAY_TEXT_TOO_LONG: 'اجعل الرد التلقائي أقصر من 500 حرف.',
   UNKNOWN_VARIABLE: 'في النص فراغ لا نعرفه. استعمل الفراغات الظاهرة فقط.', INVALID_READY_TEXT: 'اكتب عنواناً ونصاً لا يزيد عن 1000 حرف.' };
 const explain = (e) => { if (e.message !== 'SIGNED_OUT') say(errors[e.message] || 'تعذر إكمال الخطوة. حاول مرة ثانية.'); };
 
@@ -41,10 +41,15 @@ async function begin() {
   $('signin').classList.add('hidden'); $('app').classList.remove('hidden'); rail(me, 'internal'); for (const b of document.querySelectorAll('.openSettings')) b.onclick = attempt(showSettings); $('meName').textContent = me.name; for (const x of document.querySelectorAll('#tenant,.who b')) x.textContent = me.tenantName; for (const x of document.querySelectorAll('.letter')) x.textContent = initial(me.tenantName); paintBar();
   const tabs = me.suspended ? TABS.member.slice(1, 2) : TABS[me.side];
   $('tabs').replaceChildren(...tabs.map(([k, label]) => Object.assign(button(label, () => pick(k)), { id: `tab-${k}` })));
-  pick(tabs[0][0]); keepNotifications(); openNext(); if (settingsNext) attempt(showSettings)();
+  pick(tabs[0][0]); showNews(); keepNotifications(); openNext(); if (settingsNext) attempt(showSettings)();
   clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
 }
 function pick(k) { kind = k; for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.id === `tab-${k}`); loadList().catch(explain); }
+// Something new from the platform, above the list until someone of the store opens it.
+async function showNews() {
+  if (me.side !== 'member' || me.suspended) return; const { announcements, unread } = await api('api/announcements').catch(() => ({ unread: 0 })); $('news').classList.toggle('hidden', !unread); if (!unread) return;
+  $('news').replaceChildren(icon('announce'), el('div', {}, el('b', { textContent: `${counted(unread, ['إعلان جديد', 'إعلانان جديدان', 'إعلانات جديدة', 'إعلاناً جديداً'])} من المنصة` }), el('div', { textContent: announcements.find((a) => !a.read).title })));
+}
 const refresh = async () => { await loadList(); if (current) await loadMessages(); };
 
 const KIND_ICON = { customer: 'chat', support: 'store', team: 'team' };
@@ -76,15 +81,17 @@ function tools() {
   $('rating')?.remove(); if (current.rating) $('tools').append(el('span', { id: 'rating', className: 'tag good', textContent: [`قيّم الزبون: ${current.rating.score} من 5`, current.rating.comment].filter(Boolean).join(' · ') }));
   $('closeBtn').textContent = current.status === 'closed' ? 'أعد فتحها' : 'أغلق المحادثة';
   $('escalateBtn').classList.toggle('hidden', !own || !customer || me.side !== 'member' || (current.escalated && !['owner', 'admin'].includes(me.role)));
+  $('blockBtn').classList.toggle('hidden', me.suspended || !own || !customer || me.side !== 'member' || current.blocked);
   helperNote();
   $('complainBtn').classList.toggle('hidden', me.suspended || !own || !customer);
   $('escalateBtn').textContent = current.escalated ? 'ألغِ التصعيد' : 'صعّدها';
 }
 // What the assistant left for a person: why it handed over, or that it is still the one answering.
-const WANTED = { human: 'طلب الزبون أن يكلمه شخص.', cancel: 'يريد الزبون إلغاء طلب. لم يُلغَ شيء بعد.', problem: 'عند الزبون مشكلة.', picture: 'أرسل الزبون صورة.', delivery: 'سأل عن التوصيل، ولم تكتبوا جوابه للمساعد.', unclear: 'لم يفهم المساعد سؤاله.' };
+const WANTED = { human: 'طلب الزبون أن يكلمه شخص.', cancel: 'يريد الزبون إلغاء طلب. لم يُلغَ شيء بعد.', problem: 'عند الزبون مشكلة.', cancelOne: (n) => `يريد الزبون إلغاء الطلب ${n}. لم يُلغَ بعد.`, problemOne: (n) => `عند الزبون مشكلة في الطلب ${n}.`, picture: 'أرسل الزبون صورة.', delivery: 'سأل عن التوصيل، ولم تكتبوا جوابه للمساعد.', unclear: 'لم يفهم المساعد سؤاله.' };
 function helperNote() {
+  if (current.blocked) { $('helper').classList.remove('hidden'); $('helper').replaceChildren(icon('block'), el('div', {}, 'هذا الزبون محظور، ولا يستطيع أن يكتب لكم.', ['owner', 'admin'].includes(me.role) && !current.store && el('div', { className: 'chips' }, button('ارفع الحظر', unblockCurrent, 'quiet')))); return; }
   const h = current.handedOver; const now = current.assistant === 'on' && current.status !== 'closed'; $('helper').classList.toggle('hidden', !h && !now); if (!h && !now) return;
-  $('helper').replaceChildren(icon('helper'), el('div', { textContent: now ? 'المساعد يجيب الزبون الآن. إن كتبتَ له توقف المساعد.' : [WANTED[h.want], h.order && `الطلب ${h.order}.`].filter(Boolean).join(' ') }));
+  $('helper').replaceChildren(icon('helper'), el('div', { textContent: now ? 'المساعد يجيب الزبون الآن. إن كتبتَ له توقف المساعد.' : h.order ? WANTED[`${h.want}One`](h.order) : WANTED[h.want] }));
 }
 const change = async (body) => { try { await api(`api/conversations/${current.id}`, { method: 'PATCH', body }); await loadList(); } catch (e) { explain(e); tools(); } };
 $('assign').onchange = () => change({ assignedTo: $('assign').value || null });
@@ -100,12 +107,28 @@ async function loadMessages() {
   for (const m of fresh) {
     const day = dayName(m.createdAt); if (day !== lastDay) { lastDay = day; $('msgs').append(el('span', { className: 'date', textContent: day })); }
     const by = [m.note && 'ملاحظة داخلية', m.senderSide === 'system' ? 'رد تلقائي' : m.mine ? null : m.senderName].filter(Boolean).join(' · ');
-    const bubble = el('div', { className: `msg${m.mine ? ' mine' : ''}${m.note ? ' note' : ''}` }, by && el('small', { textContent: by }), m.picture && photo(m.picture), m.body, m.extra && el('small', { textContent: [...(m.extra.cards || []).map((x) => [`طلب ${x.number}`, x.status].filter(Boolean).join('، ')), ...(m.extra.choices || []).map((x) => x.label)].join(' · ') }), el('small', { textContent: clock(m.createdAt) })); $('msgs').append(bubble); if (m.mine && !m.note) mineSeen.push([m.sequenceNumber, bubble.lastChild, clock(m.createdAt)]);
+    const bubble = el('div', { className: `msg${m.mine ? ' mine' : ''}${m.note ? ' note' : ''}` }, by && el('small', { textContent: by }), m.picture && photo(m.picture), m.body, m.removed && el('span', { className: 'gone', textContent: 'حُذفت هذه الرسالة بعد مراجعة المنصة.' }), m.extra && el('small', { textContent: [...(m.extra.cards || []).map((x) => [`طلب ${x.number}`, x.status].filter(Boolean).join('، ')), ...(m.extra.choices || []).map((x) => x.label)].join(' · ') }), me.side === 'member' && me.role !== 'viewer' && m.senderSide === 'customer' && !m.reported && !m.removed ? el('div', { className: 'end' }, el('small', { textContent: clock(m.createdAt) }), reportButton(m)) : el('small', { textContent: [clock(m.createdAt), m.reported && !m.removed && 'أُبلغ عنها'].filter(Boolean).join(' · ') })); $('msgs').append(bubble); if (m.mine && !m.note) mineSeen.push([m.sequenceNumber, bubble.lastChild, clock(m.createdAt)]);
   }
   seen(readSeq);
   $('msgs').scrollTop = $('msgs').scrollHeight;
   if (!document.hidden) await api(`api/conversations/${id}/read`, { method: 'POST', body: { seq: lastSeq } });
 }
+// One message a customer wrote, reported to the platform, which then sees this message alone.
+const REASONS = { abuse: 'إساءة أو تهديد', fraud: 'احتيال', spam: 'إعلان مزعج', privacy: 'معلومات خاصة', other: 'سبب آخر' };
+function reportButton(m) { return Object.assign(button('', () => reportOne(m), 'dots', icon('more')), { ariaLabel: 'أبلغ عن هذه الرسالة' }); }
+function reportOne(m) {
+  const { id } = current; let reason = null; const note = el('textarea', { rows: 3, maxLength: 500, ariaLabel: 'ملاحظة', placeholder: 'تريد أن تضيف شيئاً؟ (اختياري)' });
+  const chips = el('div', { className: 'chips' }, ...Object.entries(REASONS).map(([k, label]) => { const b = button(label, () => { reason = k; for (const x of chips.children) x.setAttribute('aria-pressed', x === b); }, 'chip'); b.setAttribute('aria-pressed', false); return b; }));
+  $('dialogForm').replaceChildren(bar('أبلغ عن الرسالة'), card(null, el('p', { className: 'said', textContent: m.body || 'صورة' }), hint('يرى فريق المنصة هذه الرسالة وحدها، ثم يحذفها أو يتركها.')), card('ما السبب؟', chips, note),
+    button('أرسل البلاغ', attempt(async () => { if (!reason) return say('اختر السبب أولاً.'); await api(`api/messages/${m.id}/report`, { method: 'POST', body: { reason, note: note.value } }); $('dialog').close(); say('وصل البلاغ إلى المنصة'); if (current?.id === id) await open(current); })));
+  $('dialog').onclose = null; $('dialog').showModal(); document.activeElement?.blur();
+}
+$('blockBtn').onclick = () => {
+  const { id } = current; const reason = el('input', { maxLength: 300, ariaLabel: 'السبب' });
+  $('dialogForm').replaceChildren(bar('احظر الزبون'), card(null, el('p', { textContent: 'لن يستطيع هذا الزبون أن يكتب لمتجركم، ويبقى قادراً على قراءة ما سبق.' }), el('label', {}, 'السبب، ويراه فريقك فقط (اختياري)', reason)),
+    button('احظره', attempt(async () => { await api(`api/conversations/${id}/block`, { method: 'POST', body: { reason: reason.value } }); $('dialog').close(); await loadList(); say('حُظر الزبون'); }), 'danger'));
+  $('dialog').onclose = null; $('dialog').showModal(); document.activeElement?.blur();
+};
 // Under the last message the other end has read, and only there.
 let mineSeen = [];
 function seen(readSeq) { const at = mineSeen.findLast(([n]) => n <= readSeq); for (const x of mineSeen) x[1].textContent = x === at ? `${x[2]} · قُرئت` : x[2]; }
@@ -194,7 +217,7 @@ async function turnOn() {
 async function turnOff() { const sub = await device(); if (!sub) return; await api('api/devices/remove', { method: 'POST', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); }
 // The device belongs to whoever is signed in now, so the previous person stops hearing on it.
 async function keepNotifications() { try { const sub = me.pushKey && await device(); if (sub && Notification.permission === 'granted') await tellServer(sub, false); } catch { /* tried again next time */ } }
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.conversation) { sessionStorage.setItem('openNext', e.data.conversation); openNext(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.page) location.href = new URL(e.data.page, base).href; else if (e.data?.conversation) { sessionStorage.setItem('openNext', e.data.conversation); openNext(); } });
 async function openNext() {
   const id = sessionStorage.getItem('openNext'); if (!id || !me) return; sessionStorage.removeItem('openNext');
   try { const [c] = (await api(`api/conversations?id=${encodeURIComponent(id)}`)).conversations; if (!c) return; if ($(`tab-${c.kind}`)) pick(c.kind); await open(c); } catch { /* the inbox stays open */ }
@@ -214,6 +237,7 @@ async function showSettings() {
   else if (Notification.permission === 'denied') parts.push(card(bells, hint('الإشعارات ممنوعة لهذه الصفحة. اسمح بها من إعدادات المتصفح.')));
   else if (sub) parts.push(card(bells, hint('تصلك إشارة عند كل رسالة جديدة، بلا نصها.'), button('أوقفها على هذا الجهاز', attempt(async () => { await turnOff(); await showSettings(); }), 'quiet')));
   else parts.push(card(bells, hint('تصلك إشارة عند كل رسالة جديدة والصفحة مغلقة. لا يظهر نص الرسالة.'), button('شغّل الإشعارات', attempt(async () => { await turnOn(); await showSettings(); }))));
+  if (me.mail) { const m = switchBox(me.mail.on, 'البريد'); m.onchange = attempt(async () => { await api('api/me', { method: 'PATCH', body: { mail: m.checked } }); me.mail.on = m.checked; say('حُفظ'); }); parts.push(card('البريد', el('div', { className: 'row' }, el('div', { className: 'grow' }, 'بريد عن رسالة لم أقرأها'), m), hint('يصلك بعد نصف ساعة، وفيه اسم المرسل دون نص الرسالة.'))); }
   if (manager) {
     const [{ hours, defaultAwayText }, { readyTexts, variables }] = [await api('api/hours'), await api('api/ready-texts')];
     if (me.side === 'member') {
@@ -231,8 +255,11 @@ async function showSettings() {
     if (me.side === 'member') parts.push(await helperCard());
     parts.push(card('الردود الجاهزة', el('div', { className: 'lines' }, ...readyTexts.map((r) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: r.title })), button('عدّله', () => editReply(r, variables), 'link')))), button('رد جديد', () => editReply(null, variables), 'quiet')));
   }
+  if (me.side === 'member' && !me.suspended) { const { blocked } = await api('api/blocked'); if (blocked.length) parts.push(card('الزبائن المحظورون', el('div', { className: 'lines' }, ...blocked.map((b) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: b.customerName || 'زبون' }), el('div', { className: 'sub', textContent: [b.reason, `حظره ${b.by}`, dayName(b.at)].filter(Boolean).join(' · ') })),
+    manager && button('ارفع الحظر', attempt(async () => { await api('api/blocked/remove', { method: 'POST', body: { customerRef: b.customerRef } }); await showSettings(); }), 'link')))))); }
   $('dialogForm').replaceChildren(...parts); $('dialog').onclose = null; if (!$('dialog').open) $('dialog').showModal(); document.activeElement?.blur();
 }
+const unblockCurrent = async () => { try { await api('api/blocked/remove', { method: 'POST', body: { conversationId: current.id } }); await loadList(); say('رُفع الحظر'); } catch (e) { explain(e); } };
 // The assistant before a person: its switch, what it says about delivery, and the answers it knows.
 async function helperCard() {
   const [{ on, deliveryText }, { articles }] = [await api('api/assistant'), await api('api/knowledge')]; const box = switchBox(on, 'المساعد الآلي');

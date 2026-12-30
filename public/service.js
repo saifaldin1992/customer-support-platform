@@ -1,15 +1,15 @@
 // Customer service over both sections: ratings, complaints and the numbers. One page, three addresses.
-import { $, el, icon, button, notice, moment, dayName, say, paintBar, rail, stars, counted, lasted } from './ui.js';
+import { $, el, icon, button, notice, moment, dayName, say, sure, paintBar, rail, reviews, stars, counted, lasted } from './ui.js';
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.get('token')) sessionStorage.setItem('staffToken', fragment.get('token'));
 let openTicket = fragment.get('ticket'); if (location.hash) history.replaceState(null, '', location.pathname);
 const base = new URL('.', location.href).href; const here = location.pathname.split('/').at(-1);
 let me, members = [], timer;
-async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(new URL(`api/${path}`, base), { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json', authorization: `Bearer ${sessionStorage.getItem('staffToken') || ''}` } });
+async function api(path, { method = 'GET', body, key } = {}) {
+  const res = await fetch(new URL(`api/${path}`, base), { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json', authorization: `Bearer ${sessionStorage.getItem('staffToken') || ''}`, ...(key && { 'idempotency-key': key }) } });
   const data = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(data.error || 'FAILED'), { status: res.status }); return data;
 }
-const words = { FORBIDDEN: 'هذه الخطوة ليست ضمن صلاحيتك.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط.', RESULT_NEEDED: 'اكتب النتيجة التي ستقولها للزبون أولاً.', EMPTY_BODY: 'اكتب النص أولاً.', EMPTY_TITLE: 'اكتب عنوان الشكوى.', ALREADY_ANSWERED: 'رد زميلك على هذا التقييم قبلك.', RATING_LINKS_OFF: 'روابط التقييم غير مشغّلة في هذه المنصة بعد.', INVALID_DATE: 'اختر موعداً صحيحاً.' };
+const words = { ALREADY_DECIDED: 'راجع زميلك هذا البلاغ قبلك.', NO_STORES: 'لا متاجر في هذه الفئة.', FORBIDDEN: 'هذه الخطوة ليست ضمن صلاحيتك.', VIEWER_CANNOT_WRITE: 'صلاحيتك للمشاهدة فقط.', RESULT_NEEDED: 'اكتب النتيجة التي ستقولها للزبون أولاً.', EMPTY_BODY: 'اكتب النص أولاً.', EMPTY_TITLE: 'اكتب عنوان الشكوى.', ALREADY_ANSWERED: 'رد زميلك على هذا التقييم قبلك.', RATING_LINKS_OFF: 'روابط التقييم غير مشغّلة في هذه المنصة بعد.', INVALID_DATE: 'اختر موعداً صحيحاً.' };
 const explain = (e) => say(words[e.message] || 'تعذر إكمال الخطوة. حاول مرة ثانية.');
 const run = (fn) => async (...a) => { try { await fn(...a); } catch (e) { explain(e); } };
 const canWrite = () => me.role !== 'viewer'; const manager = () => ['owner', 'admin'].includes(me.role); const platform = () => me.side === 'platform';
@@ -25,11 +25,11 @@ const copy = async (text) => { try { await navigator.clipboard.writeText(text); 
 const toChat = (id, label = 'افتح المحادثة') => me.sections.internal && id && el('a', { className: 'link', href: `./#conversation=${id}`, textContent: label });
 const toCard = (id, text) => (me.sections.externalManual || me.sections.externalAuto) && id && el('a', { className: 'link', href: `./external#contact=${id}`, textContent: text ? 'افتح بطاقته والنص مكتوب' : 'افتح بطاقته', onclick: () => { if (text) sessionStorage.setItem('textFor', JSON.stringify({ id, text })); } });
 
-const PAGES = { ratings: ['التقييمات', showRatings], complaints: ['الشكاوى', showComplaints], numbers: ['الأرقام', showNumbers] };
+const PAGES = { ratings: ['التقييمات', showRatings], complaints: ['الشكاوى', showComplaints], numbers: ['الأرقام', showNumbers], reports: ['البلاغات', showReports], announcements: ['الإعلانات', showAnnouncements] };
 async function begin() {
   me = await api('me'); if (me.suspended) throw Object.assign(new Error(), { status: 403 }); ({ members } = await api('members'));
   const [title] = PAGES[here]; document.title = title; $('title').textContent = title; $('app').classList.remove('hidden'); $('tenant').textContent = me.tenantName; $('meName').textContent = me.name; $('home').href = me.sections.internal ? './' : './external'; rail(me, here); paintBar();
-  $('tabs').replaceChildren(...Object.entries(PAGES).map(([id, [label]]) => { const a = el('a', { href: `./${id}`, textContent: label }); if (id === here) a.setAttribute('aria-current', 'page'); return a; }));
+  $('tabs').replaceChildren(...Object.entries(PAGES).filter(([id]) => id !== 'reports' || reviews(me)).map(([id, [label]]) => { const a = el('a', { href: `./${id}`, textContent: label }); if (id === here) a.setAttribute('aria-current', 'page'); return a; })); $('tabs').querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'center' });
   await PAGES[here][1](); clearInterval(timer); if (here === 'complaints') timer = setInterval(() => { if (!document.hidden && !$('dialog').open && document.activeElement !== $('q')) showComplaints().catch(() => {}); }, 20000);
 }
 
@@ -128,5 +128,49 @@ async function showNumbers() {
     outside && card('الخارجية', el('div', { className: 'lines' }, me.sections.externalManual && pair('رسائل فُتحت باليد', now.external.openedByHand), ...(me.sections.externalAuto ? [pair('وصلتكم من الزبائن', now.external.received), pair('أرسلتها الخدمة', now.external.sent), pair('وصلت إلى الزبون', now.external.arrived), pair('لم تُرسل أو لم تصل', now.external.stuck)] : []))),
     n.people.length > 0 && card('من رد أولاً', el('div', { className: 'lines' }, ...n.people.map((p) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: p.name }), el('div', { className: 'sub', textContent: counted(p.answered, ['زبون واحد', 'زبونان', 'زبائن', 'زبوناً']) })), el('b', { textContent: lasted(p.replyMinutes) })))))].filter(Boolean));
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.ticket) { if (here === 'complaints') run(openComplaint)(e.data.ticket); else location.href = `./complaints#ticket=${e.data.ticket}`; } });
+
+// --- reports of messages, for the platform's managers ---
+let decided = false; const REASON = { abuse: 'إساءة أو تهديد', fraud: 'احتيال', spam: 'إعلان مزعج', privacy: 'معلومات خاصة', other: 'سبب آخر' }; const SIDE = { customer: 'زبون', store: 'المتجر' };
+async function picture(id) { const res = await fetch(new URL(`api/reports/${id}/picture`, base), { headers: { authorization: `Bearer ${sessionStorage.getItem('staffToken') || ''}` } }); if (!res.ok) throw new Error(); return URL.createObjectURL(await res.blob()); }
+async function showReports() {
+  if (!reviews(me)) { $('body').replaceChildren(empty('البلاغات لمالك المنصة ومديريها.')); return; }
+  const { reports } = await api(`reports?view=${decided ? 'done' : 'open'}`);
+  $('body').replaceChildren(chips([['open', 'تنتظر المراجعة'], ['done', 'انتهت']], decided ? 'done' : 'open', run(async (id) => { decided = id === 'done'; await showReports(); })), reports.length ? el('div', { className: 'cards' }, ...reports.map(oneReport)) : empty(decided ? 'لم تراجع بلاغاً بعد.' : 'لا بلاغات تنتظر المراجعة.'));
+}
+function oneReport(r) {
+  const who = (x) => (x.side === 'customer' ? `الزبون ${x.name}` : `${x.name} من ${r.store}`);
+  const decide = (decision, question, yes) => run(async () => { if (!(await sure(question, yes, decision === 'remove'))) return; await api(`reports/${r.id}`, { method: 'POST', body: { decision } }); await showReports(); say(decision === 'remove' ? 'حُذفت الرسالة عند الطرفين' : 'بقيت الرسالة كما هي'); });
+  const seen = r.hasPicture && el('div', {}, button('اعرض الصورة', run(async (e) => { const b = e.currentTarget; const src = await picture(r.id); b.replaceWith(el('img', { src, alt: 'الصورة المبلّغ عنها', className: 'evidence' })); }), 'quiet'));
+  return card(null, el('div', { className: 'row' }, el('span', { className: 'grow' }, el('span', { className: 'tag warn', textContent: REASON[r.reason] })), r.status !== 'open' && el('span', { className: `tag ${r.status === 'removed' ? 'bad' : 'good'}`, textContent: r.status === 'removed' ? 'حُذفت' : 'بقيت' })),
+    el('div', { className: 'thread' }, el('div', { className: 'msg' }, el('small', { textContent: who(r.about) }), r.body, seen, el('small', { textContent: moment(r.writtenAt) }))),
+    el('div', { className: 'sub', textContent: [`أبلغ عنها ${who(r.reporter)}`, dayName(r.reportedAt), r.decidedBy && `راجعها ${r.decidedBy}`].filter(Boolean).join(' · ') }), r.note && el('p', { textContent: r.note }),
+    r.status === 'open' && el('div', { className: 'go two' }, button('احذف الرسالة', decide('remove', 'تختفي الرسالة عند الزبون والمتجر، ولا ترجع. هل تحذفها؟', 'احذفها'), 'danger'), button('اتركها', decide('keep', 'تبقى الرسالة كما هي وينتهي البلاغ. هل تتركها؟', 'اتركها'), 'quiet')));
+}
+
+// --- announcements: written by the platform, read by its stores ---
+const STORE = ['متجر واحد', 'متجران', 'متاجر', 'متجراً'];
+async function showAnnouncements() {
+  const { announcements } = await api('announcements'); $('addBtn').classList.toggle('hidden', !reviews(me)); $('addBtn').ariaLabel = 'إعلان جديد'; $('addBtn').onclick = run(newAnnouncement);
+  if (platform()) { $('body').replaceChildren(announcements.length ? el('div', { className: 'cards' }, ...announcements.map(oneSent)) : empty('لا إعلانات بعد. اكتب أول إعلان لمتاجرك.')); return; }
+  $('body').replaceChildren(announcements.length ? el('div', { className: 'rows' }, ...announcements.map((a) => button('', run(() => openAnnouncement(a)), 'item', icon('announce'), el('div', {}, el('div', { className: 'row' }, el('b', { textContent: a.title }), !a.read && el('span', { className: 'tag warn', textContent: 'جديد' })), el('div', { className: 'sub', textContent: dayName(a.at) }))))) : empty('لا إعلانات من المنصة بعد.'));
+}
+async function openAnnouncement(a) { dialog(a.title, null, card(null, el('p', { className: 'said', textContent: a.body }), el('div', { className: 'sub', textContent: moment(a.at) }))); if (!a.read) { await api(`announcements/${a.id}/read`, { method: 'POST', body: {} }); await showAnnouncements(); } }
+function oneSent(a) {
+  const part = el('i'); part.style.width = `${(a.read / Math.max(a.sent, 1)) * 100}%`;
+  return card(null, el('div', { className: 'row' }, el('b', { textContent: a.title }), a.withdrawn && el('span', { className: 'tag', textContent: 'سُحب' })), el('p', { className: 'said', textContent: a.body }), el('div', {}, el('b', { textContent: `قرأه ${a.read} من ${a.sent}` }), el('div', { className: 'meter' }, part)),
+    el('div', { className: 'sub', textContent: [a.segments.length ? a.segments.join('، ') : 'كل المتاجر', moment(a.at), a.by].join(' · ') }),
+    el('div', { className: 'acts' }, button('من قرأه', run(async () => { const { stores } = await api(`announcements/${a.id}/stores`); dialog('من قرأه', null, card(null, el('div', { className: 'lines' }, ...stores.map((s) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: s.name }), s.readAt && el('div', { className: 'sub', textContent: `${s.by} · ${moment(s.readAt)}` })), el('span', { className: `tag${s.readAt ? ' good' : ''}`, textContent: s.readAt ? 'قرأه' : 'لم يقرأه بعد' })))))); }), 'link'),
+      reviews(me) && !a.withdrawn && button('اسحبه', run(async () => { if (!(await sure('يختفي الإعلان من كل المتاجر. هل تسحبه؟', 'اسحبه', true))) return; await api(`announcements/${a.id}/withdraw`, { method: 'POST', body: {} }); await showAnnouncements(); }), 'link')));
+}
+async function newAnnouncement() {
+  const { all, segments } = await api('announcements/segments'); const picked = new Set(); const title = el('input', { maxLength: 120, ariaLabel: 'العنوان' }); const body = el('textarea', { className: 'write', maxLength: 3000, ariaLabel: 'النص' }); const key = crypto.randomUUID(); const row = el('div', { className: 'chips' });
+  const draw = () => row.replaceChildren(...[[null, `كل المتاجر، ${all}`], ...segments.map((s) => [s.name, `${s.name}، ${s.stores}`])].map(([id, label]) => { const b = button(label, () => { if (id === null) picked.clear(); else if (!picked.delete(id)) picked.add(id); draw(); }, 'chip'); b.setAttribute('aria-pressed', id === null ? !picked.size : picked.has(id)); return b; })); draw();
+  dialog('إعلان جديد', null, card(null, el('label', {}, 'العنوان', title), el('label', {}, 'النص', body)), card('لمن؟', row, segments.length > 0 && hint('إن اخترت أكثر من فئة، وصل إلى كل متجر في أي واحدة منها.')),
+    button('أرسل الإعلان', run(async () => {
+      if (!title.value.trim() || !body.value.trim()) return say('اكتب العنوان والنص أولاً.');
+      if (!(await sure(picked.size ? `يصل الإعلان إلى متاجر: ${[...picked].join('، ')}. لا يُعدّل بعد الإرسال. هل ترسله؟` : `يصل الإعلان إلى كل المتاجر، وعددها ${all}. لا يُعدّل بعد الإرسال. هل ترسله؟`, 'أرسله'))) return;
+      const r = await api('announcements', { method: 'POST', key, body: { title: title.value, body: body.value, segments: [...picked] } }); $('dialog').close(); await showAnnouncements(); say(`وصل إلى ${counted(r.stores ?? 0, STORE)}`);
+    })));
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.page) { location.href = `./${e.data.page}`; return; } if (e.data?.ticket) { if (here === 'complaints') run(openComplaint)(e.data.ticket); else location.href = `./complaints#ticket=${e.data.ticket}`; } });
 begin().catch((e) => { $('gate').classList.remove('hidden'); $('gate').textContent = e.status === 401 ? 'سجّل الدخول من منصتك ثم افتح هذه الصفحة.' : e.status === 403 ? 'هذه الصفحة غير متاحة لهذا المتجر الآن.' : 'تعذر فتح الصفحة. حدّثها.'; });

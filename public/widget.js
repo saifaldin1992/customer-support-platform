@@ -17,6 +17,8 @@ button{font:600 14px/1.4 var(--font-text);min-height:44px;padding:0 12px;border:
 .x{max-width:82%;padding:10px 14px;border-radius:var(--r-3);background:var(--surface);box-shadow:var(--shadow-1);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}.x.me{background:var(--accent);color:var(--on-accent);box-shadow:none;align-self:flex-start}.x small{display:block;font-size:12px;opacity:.85}
 .t{display:flex;gap:8px;padding:0 16px 12px;overflow:auto;scrollbar-width:none;flex:none}.t button,.o button,.o a{background:var(--surface);box-shadow:var(--shadow-1);white-space:nowrap;flex:none}
 .o{display:grid;gap:8px;margin-top:8px}.o>div{padding:10px 12px;border-radius:var(--r-2);background:var(--fill)}.o b{font-weight:600}.o span{display:block;font-size:12px;color:var(--ink-2)}.o button,.o a{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:8px;padding:0 12px;border-radius:var(--r-2);color:var(--ink);font-weight:600;text-decoration:none;white-space:normal}.o>button{margin:0}
+.x .e{display:flex;align-items:center;gap:8px}.m.off .o button{display:none}.x .k{position:relative;display:grid;place-items:center;width:28px;height:20px;min-height:0;padding:0;background:none;color:var(--ink-2)}.x .k::after{content:'';position:absolute;inset:-12px}.x .k .ic{width:18px;height:18px}
+.r{position:absolute;inset:0;background:var(--ground);padding:16px;display:flex;flex-direction:column;gap:8px;overflow:auto;z-index:1}.r b{font:800 20px/1.4 var(--font-head)}.r button{background:var(--surface);box-shadow:var(--shadow-1);min-height:48px;flex:none}.r button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}.r .g{background:var(--accent);color:var(--on-accent)}.r .x{align-self:stretch;max-width:none}.r input{min-height:48px;padding:0 12px;flex:none}
 .s{margin:0 16px 8px;padding:10px 12px;border-radius:var(--r-2);background:var(--warn-0);color:var(--warn)}
 form{display:flex;gap:8px;padding:0 16px max(16px,env(safe-area-inset-bottom));align-items:end}textarea,input{font:400 16px/1.5 var(--font-text);color:var(--ink);background:var(--surface);border:0;border-radius:var(--r-2)}textarea{flex:1;height:48px;padding:12px;resize:none}textarea:focus,input:focus{outline:0;box-shadow:inset 0 0 0 2px var(--accent)}::placeholder{color:var(--ink-2);opacity:.85}
 form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-accent);font:800 16px/1 var(--font-head)}form .c{width:48px;min-height:48px;padding:0;display:grid;place-items:center;background:var(--surface);flex:none}
@@ -74,9 +76,17 @@ form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-a
     // The assistant's part: its buttons above the box while it answers, and what it shows under its words.
     let hello = null;
     function helping(a) {
-      tray.hidden = !a; if (!a) return; if (!last && !hello) { hello = el('div', { className: 'x' }, a.hello); list.append(hello); }
+      tray.hidden = !a; list.classList.toggle('off', !a); if (!a) return; if (!last && !hello) { hello = el('div', { className: 'x' }, a.hello); list.append(hello); }
       if (!tray.children.length) tray.append(...a.buttons.map((b) => el('button', { type: 'button', onclick: () => send({ body: b.label, choice: b.id }) }, b.label)));
     }
+    const REASONS = { abuse: 'إساءة أو تهديد', fraud: 'احتيال', spam: 'إعلان مزعج', privacy: 'معلومات خاصة', other: 'سبب آخر' };
+    function report(m, dots) { // one message of the store, to whoever runs the platform; the rest of the chat is not shown to them
+      let reason = null; const note = el('input', { maxLength: 500, placeholder: 'تريد أن تضيف شيئاً؟ (اختياري)', ariaLabel: 'ملاحظة' }); const back = el('button', { type: 'button', onclick: () => sheet.remove() }, 'رجوع');
+      const marks = Object.entries(REASONS).map(([k, label]) => { const b = el('button', { type: 'button', onclick: () => { reason = k; for (const x of marks) x.setAttribute('aria-pressed', x === b); go.hidden = false; } }, label); b.setAttribute('aria-pressed', 'false'); return b; });
+      const go = el('button', { type: 'button', className: 'g', hidden: true, onclick: async () => { try { await call(`api/widget/messages/${m.id}/report`, { reason, note: note.value }); dots.replaceWith(el('small', {}, 'أبلغتَ عنها')); sheet.replaceChildren(el('b', {}, 'وصل بلاغك'), 'تراجع إدارة المنصة هذه الرسالة وحدها، وتحذفها إن خالفت.', back); } catch { say('لم يصل بلاغك. حاول مرة ثانية.'); sheet.remove(); } } }, 'أرسل البلاغ');
+      const sheet = el('div', { className: 'r' }, el('b', {}, 'لماذا تبلغ عن الرسالة؟'), el('div', { className: 'x' }, m.body || 'صورة'), ...marks, note, go, back); panel.append(sheet);
+    }
+    const dotsFor = (m) => { const b = el('button', { type: 'button', className: 'k', ariaLabel: 'أبلغ عن هذه الرسالة' }, icon('more')); b.onclick = () => report(m, b); return b; };
     function shown({ cards = [], choices = [], pick }) {
       return el('div', { className: 'o' }, ...cards.map((c) => el('div', {}, el('b', {}, `طلب ${c.number}`), ...[c.status, c.total && `المبلغ ${c.total}`, c.date && `موعد التوصيل ${c.date}`, c.courier && `المندوب ${c.courier}`].filter(Boolean).map((x) => el('span', {}, x)),
         ...(pick ? [el('button', { type: 'button', onclick: () => send({ body: `طلب ${c.number}`, choice: pick, order: c.ref }) }, 'هذا الطلب')] : c.link ? [el('a', { href: c.link, target: '_blank', rel: 'noopener noreferrer' }, 'تتبّع الطلب')] : []))),
@@ -85,11 +95,11 @@ form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-a
     async function load() {
       if (busy) return; busy = true;
       try {
-        const { messages, question: q, assistant } = await call(`api/widget/messages?limit=100${last ? `&after=${last}` : ''}`); const fresh = messages.filter((m) => m.sequenceNumber > last);
-        for (const m of fresh) { last = m.sequenceNumber; if (!m.mine && panel.hidden) unread++; const on = dayName(m.createdAt); if (on !== day) { day = on; list.append(el('span', { className: 'd' }, on)); } list.append(el('div', { className: `x${m.mine ? ' me' : ''}` }, ...(m.mine ? [] : [el('small', {}, m.senderName)]), ...(m.picture ? [photo(m.picture)] : []), m.body, ...(m.extra ? [shown(m.extra)] : []), el('small', {}, clock(m.createdAt)))); }
+        const { messages, question: q, assistant, blocked } = await call(`api/widget/messages?limit=100${last ? `&after=${last}` : ''}`); const fresh = messages.filter((m) => m.sequenceNumber > last);
+        for (const m of fresh) { last = m.sequenceNumber; if (!m.mine && panel.hidden) unread++; const on = dayName(m.createdAt); if (on !== day) { day = on; list.append(el('span', { className: 'd' }, on)); } list.append(el('div', { className: `x${m.mine ? ' me' : ''}` }, ...(m.mine ? [] : [el('small', {}, m.senderSide === 'system' ? `${m.senderName}، رد تلقائي` : m.senderName)]), ...(m.picture ? [photo(m.picture)] : []), m.removed ? 'حُذفت هذه الرسالة بعد مراجعة المنصة.' : m.body, ...(m.extra ? [shown(m.extra)] : []), el('div', { className: 'e' }, el('small', {}, clock(m.createdAt)), ...(m.senderSide === 'store' && !m.removed ? [m.reported ? el('small', {}, 'أبلغتَ عنها') : dotsFor(m)] : [])))); }
         if (q || !ask.textContent.startsWith('شكراً')) question(q); if (fresh.some((m) => m.mine)) question(null); helping(q ? null : assistant);
         if (fresh.length) { list.scrollTop = list.scrollHeight; if (!panel.hidden) call('api/widget/read', { seq: last }).catch(() => {}); }
-        badge.textContent = unread; badge.hidden = !unread; if (!pending) say('');
+        badge.textContent = unread; badge.hidden = !unread; form.hidden = Boolean(blocked); if (blocked) say('لا يستقبل المتجر رسائل منك الآن.'); else if (!pending) say('');
       } catch (e) { if (e.status === 401 || e.status === 403) { stopped = true; say('انتهت هذه المحادثة. حدّث الصفحة لتكملها.'); } } finally { busy = false; }
     }
     const loop = async () => { if (!document.hidden) await load(); if (!stopped) timer = setTimeout(loop, panel.hidden ? 15000 : 4000); }; loop();

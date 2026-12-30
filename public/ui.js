@@ -33,13 +33,15 @@ export function sure(question, yes, danger = false) {
 export function paintBar() { const at = matchMedia('(min-width:900px)').matches ? '--ground' : '--accent'; document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue(at).trim()); }
 export const initial = (name) => [...String(name || '').replace(/^(متجر|شركة)\s+/, '').trim()][0] || '';
 
+// Reports of messages are for whoever runs the platform.
+export const reviews = (me) => me.side === 'platform' && ['owner', 'admin'].includes(me.role);
 // Every screen of the staff has the same side menu on a computer.
 export function rail(me, here) {
   const outside = me.sections.externalManual || me.sections.externalAuto; const home = me.sections.internal ? './' : './external';
   const go = (id, name, label, href) => { const a = el('a', { href }, icon(name), label); if (id === here) a.setAttribute('aria-current', 'page'); return a; };
   $('rail').replaceChildren(el('img', { className: 'logo', src: './theme/logo.svg', alt: '' }),
     ...[me.sections.internal && go('internal', 'chat', 'الداخلية', './'), outside && !me.suspended && go('external', 'outside', 'الخارجية', './external'),
-      ...(me.suspended ? [] : [go('ratings', 'star', 'التقييمات', './ratings'), go('complaints', 'complaint', 'الشكاوى', './complaints'), go('numbers', 'numbers', 'الأرقام', './numbers')]),
+      ...(me.suspended ? [] : [go('ratings', 'star', 'التقييمات', './ratings'), go('complaints', 'complaint', 'الشكاوى', './complaints'), go('numbers', 'numbers', 'الأرقام', './numbers'), reviews(me) && go('reports', 'report', 'البلاغات', './reports'), go('announcements', 'announce', 'الإعلانات', './announcements')]),
       ['internal', 'external'].includes(here) ? button('الإعدادات', null, 'openSettings', icon('settings')) : go('settings', 'settings', 'الإعدادات', `${home}#settings=1`)].filter(Boolean),
     el('div', { className: 'who' }, el('span', { className: 'letter', textContent: initial(me.tenantName) }), el('b', { textContent: me.tenantName })));
   for (const a of document.querySelectorAll('.toService')) a.classList.toggle('hidden', me.suspended);
