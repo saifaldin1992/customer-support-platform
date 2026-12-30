@@ -9,7 +9,7 @@ import { VARIABLES } from '../src/modules/ready_texts.js';
 
 const ARABIC = /[\u0600-\u06FF]/; const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const holes = (s) => [...new Set(s.match(/\{\w+\}/g) || [])].filter((h) => h !== '{n}').sort().join();
-const SCREENS = ['ui', 'app', 'external', 'service', 'rate', 'admin', 'lang'];
+const SCREENS = ['ui', 'app', 'external', 'service', 'rate', 'admin', 'lang', 'order', 'orders'];
 // Texts are written as L`...`, counts as four forms in a list, and the rest stands in the HTML and in the apps' files.
 function tagged(code) {
   const found = []; for (let i = code.indexOf('L`'); i >= 0; i = code.indexOf('L`', i + 1)) {
@@ -26,7 +26,7 @@ function tagged(code) {
 test('every text of the screens is there in English and in Kurdish, with the same blanks', async () => {
   const keys = new Set();
   for (const f of SCREENS) { const code = await read(`public/${f}.js`); for (const k of tagged(code)) keys.add(k); for (const [, list] of code.matchAll(/\[((?:'[^']*[\u0600-\u06FF][^']*'(?:, )?){4})\]/g)) keys.add(list.split("', '").join('|').replace(/^'|'$/g, '')); }
-  for (const f of ['index', 'external', 'service', 'rate', 'admin']) { const html = await read(`public/${f}.html`); for (const [, k] of [...html.matchAll(/>([^<]+)</g), ...html.matchAll(/(?:aria-label|placeholder|alt)="([^"]+)"/g)]) if (ARABIC.test(k)) keys.add(k.trim()); }
+  for (const f of ['index', 'external', 'service', 'rate', 'admin', 'order']) { const html = await read(`public/${f}.html`); for (const [, k] of [...html.matchAll(/>([^<]+)</g), ...html.matchAll(/(?:aria-label|placeholder|alt)="([^"]+)"/g)]) if (ARABIC.test(k)) keys.add(k.trim()); }
   for (const f of await readdir(new URL('../src/apps/', import.meta.url))) for (const [, k] of (await read(`src/apps/${f}`)).matchAll(/(?:label|hint): '([^']+)'/g)) if (ARABIC.test(k)) keys.add(k);
   assert.ok(keys.size > 550, `only ${keys.size} texts were found`);
   for (const lang of ['en', 'ckb']) {

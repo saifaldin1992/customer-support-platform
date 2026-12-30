@@ -36,6 +36,19 @@ Made for daily work:
 - **Erasing a customer** when their account is deleted: their chats, pictures and cards go. What stays has no name and no words: the score of a rating, the number of a complaint.
 - **Arabic, English and Kurdish (Sorani)**: the screens, the bubble, the ready texts, the automatic replies and the notifications. Each person picks their own; a store has one for its customers.
 
+## Orders in the chat
+
+The platform still owns every order: products, prices and stock stay there. The service keeps what it is told, in both sections.
+
+- **My orders**: a button that is always in the customer's bubble. Delivered, not delivered, and cancelled or returned; each one opens with how far it is, what it holds, the price, and why it was cancelled. A note marked for the store alone is never sent to the customer's side.
+- **News by itself**: when an order's state changes, a line goes into the customer's private chat, and the store's ready text goes out on WhatsApp, Instagram or Messenger where it switched that on. The store chooses which changes are told. Old orders brought over tell nobody.
+- **A link to follow an order** (`PUBLIC_URL`), for customers on the apps. It shows the state and not whose order it is. With the notification keys set, the customer can have their own phone ring when it changes.
+- **The customer's orders beside the chat**: the one on its way on top, all of them with counts and the sum of what was delivered, and a button that writes an order's state into the reply.
+- **A new order from the chat** (`ORDER_DESK`): products searched in your platform, the recipient's number taken from what the customer wrote, and a warning when an order of theirs has not arrived yet. Your platform makes it. A lost answer and a second press are one order.
+- **Passing a customer to a colleague**, in the external section as in the internal one: they get a notification, and the card says who passed it to whom.
+
+`ORDER_DESK=pretend` tries all of it with made-up products.
+
 ## Ratings, complaints and numbers
 
 One page for both sections, at `/ratings`, `/complaints` and `/numbers`.
@@ -103,7 +116,7 @@ The tests create and drop their own databases. Without a Postgres they fail; the
 ## What it does today
 
 Conversations of every kind above, internal notes, assignee, unread counts, search by customer, order or title, late-reply marking,
-pictures, ready replies, phone notifications, opening hours, the assistant, blocking and reports, announcements, mail about unread messages, ratings, complaints, numbers, answers, customer cards, ready texts and app links, automatic WhatsApp, Instagram and Messenger, erasing a customer, three languages, signed events to the host platform, an audit trail,
+pictures, ready replies, phone notifications, opening hours, the assistant, blocking and reports, announcements, mail about unread messages, ratings, complaints, numbers, answers, customer cards, ready texts and app links, automatic WhatsApp, Instagram and Messenger, erasing a customer, orders in the chat, three languages, signed events to the host platform, an audit trail,
 and screens for phone and desktop (internal, external, stores, chat bubble).
 
 Not built yet: sending pictures on WhatsApp, Instagram and Messenger, files other than pictures, voice messages, live delivery (screens ask every few seconds), search inside messages, data export.
@@ -114,7 +127,7 @@ Not tried yet: a real phone, a real account on any of the three apps, real mail,
 
 - `db/` schema, access rules, demo data
 - `src/` the service. `src/app.js` is the HTTP surface, `src/modules/` one file per area, `src/worker.js` background work
-- `src/lang/` and `public/lang/` the words in each language. `src/mail/` who sends mail, `src/providers/` who sends on the apps
+- `src/lang/` and `public/lang/` the words in each language. `src/mail/` who sends mail, `src/providers/` who sends on the apps, `src/orders/` who makes an order
 - `public/` the screens and the chat bubble; `public/theme/` their look, replaceable with `THEME_DIR` (docs/THEME.md)
 - `tests/` run against a real Postgres
 - `docs/history/` review notes and checklists from the first version, kept as they were. `docs/spec/` designs that are not built yet

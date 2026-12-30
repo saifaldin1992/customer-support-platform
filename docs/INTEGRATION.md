@@ -52,7 +52,7 @@ A chat that was closed less than a day ago is returned again, so the customer ca
 
 ### The assistant
 
-It answers from what you send. Give each order's facts with the customer's card (section 5), with `"status":"On the way"` among them, written as the customer should read it, and send them again when they change.
+It answers from what you send. Give each order's facts with the customer's card (section 5), with `"status":"On the way"` among them, written as the customer should read it, and send them again when they change. Better still, send the order's `state` (Orders, below), and it is said in the customer's language.
 It shows a customer the orders of the same `customerRef` at that store and no other. A wish to cancel reaches the store as a note and as the event `conversation.handed_over` with `"want":"cancel"`: nothing is cancelled by the service.
 
 ### When a customer deletes their account
@@ -67,7 +67,7 @@ It cannot be undone. Scores and complaint numbers stay, without a name or a word
 
 ## 4. Hear about new messages
 
-Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `rating.received`, `complaint.opened`, `complaint.late`, `complaint.resolved`, `complaint.reopened`, `message.created`,
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `order.changed`, `external.assigned`, `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `rating.received`, `complaint.opened`, `complaint.late`, `complaint.resolved`, `complaint.reopened`, `message.created`,
 `conversation.handed_over` (the assistant passed a customer to a person), `customer.blocked`, `message.reported`, `report.decided`, `announcement.sent`, and `mail.due`.
 
 ```json
@@ -110,6 +110,37 @@ GET  /api/integration/tenants/store-42/rating          ->  {"count":37,"average"
 
 Use your platform's own `ref` in place of a store's to ask how its team did. The page wears the store's colour and logo when you give them:
 `PUT /tenants/store-42 {"name":"Rose Store","brand":{"color":"#0e6b57","logo":"https://store.example/logo.png"}}`.
+
+### Orders
+
+Send each order with the customer's card, and again whenever it changes. One address serves both sections:
+
+```
+PUT /api/integration/tenants/store-42/contacts/customer-9
+{"name":"Sara","contextRef":"order-1042",
+ "facts":{"order_number":"1042","total":"50,000","subtotal":"45,000","delivery_price":"5,000","payment":"On delivery","delivery_date":"Tomorrow",
+          "courier_name":"","tracking_link":"https://...","recipient":"Sara","phone":"...","address":"..."},
+ "order":{"state":"cancelled","placedAt":"2027-01-03T10:00:00Z","stateAt":"2027-01-04T09:00:00Z","amount":50000,"currency":"IQD",
+          "items":[{"name":"White shoe, size 38","quantity":1,"price":"45,000"}],
+          "reason":"Out of stock","storeNote":"We called her","url":"https://YOUR-PLATFORM/orders/1042"}}
+```
+
+- `state` is one of `new`, `preparing`, `on_the_way`, `delivered`, `cancelled`, `returned`. What you leave out of `order` stays as it was; `facts` are replaced as a whole.
+- `reason` is read by the customer. `storeNote` and `url` are for the store's people alone.
+- When `state` changes, the customer is told in their chat and, where the store switched it on, on their app. The same state twice is told once.
+  An order seen for the first time is told only when it is `new` and less than a day old, a change older than a day is told to nobody, and `"quiet":true` keeps one change silent. So old orders can be brought over safely.
+- With these you do not need `external-events` for the same changes. Sending both is harmless: one event of one order is one message.
+- Event `order.changed` carries `orderRef`, `state`, `customerRef` and, when a line was written, `conversationId` and `chatContextRef` (what to pass as `contextRef` when you open that chat). Ring your customer's phone on it. No `message.created` follows for that line.
+
+To let staff make an order from a chat, set `ORDER_DESK=host` and `ORDER_DESK_URL`. The service sends a `POST` there, signed like a webhook (section 4) with `WEBHOOK_SECRET`, always with `tenantRef`, `actorRef` (who asks) and `language`:
+
+| `action` | sent with it | your answer |
+|---|---|---|
+| `options` | | `{"cities":["..."]}`, or `{}` for a free text |
+| `products` | `q`, what was typed, may be empty | `{"products":[{"ref","name","price","amount","currency","available"}]}` |
+| `create` | `order`: `id`, `customerRef` (may be null), `customerName`, `items` `[{ref, quantity}]`, `name`, `phone`, `city`, `address`, `note` | `{"orderRef","facts","order","customerRef"}` in the shapes above, or `{"refused":"why, for the merchant"}` |
+
+Check the price, the stock and the person's rights yourself: the service sends no price. Remember `order.id`: the same id again means your first answer was lost, so give the same order back and do not make another.
 
 ## 5. The external section
 
@@ -223,5 +254,9 @@ If the service connects with a different login, grant it that role: `GRANT suppo
 | `POST /api/conversations/:id/block`, `GET /api/blocked`, `POST /api/blocked/remove` | blocking a customer |
 | `POST /api/messages/:id/report`, `/api/reports` | reporting a message, and the platform's review |
 | `/api/announcements` | announcements, and who read them |
+| `GET` and `POST /api/conversations/:id/orders`, the same under `/api/external/contacts/:id` | a customer's orders; a new one, with an `idempotency-key` header |
+| `GET /api/orders/products?q=`, `GET /api/orders/options` | what your platform answers for the order form |
+| `GET` and `PUT /api/order-messages` | which changes are told in the chat, `{"preparing":true}` |
+| `PUT /api/external/contacts/:id/assignee` | `{"assignedTo":"..."}` or null |
 | `PATCH /api/me` | `{"language":"en","mail":false}` |
 | `/api/admin/tenants` | stores (platform owner) |

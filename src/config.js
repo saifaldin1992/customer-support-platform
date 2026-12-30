@@ -4,6 +4,7 @@ import { builtInApps } from './apps/index.js';
 import { keysMatch } from './push.js';
 import { buildProviders } from './providers/index.js';
 import { buildMail } from './mail/index.js';
+import { buildOrderDesk } from './orders/index.js';
 
 export function loadConfig(env = process.env) {
   const secret = (name) => {
@@ -37,6 +38,7 @@ export function loadConfig(env = process.env) {
   };
   if (env.PRETEND_PROVIDER === 'true' && env.NODE_ENV === 'production') throw new Error('PRETEND_PROVIDER is not allowed in production');
   config.providers = buildProviders(env); config.mail = buildMail(env);
+  config.orderDesk = buildOrderDesk(env, env.ORDER_DESK === 'host' ? secret('WEBHOOK_SECRET') : ''); // makes the orders that people ask for from a chat
   config.channelSecret = env.CHANNEL_SECRET ? secret('CHANNEL_SECRET') : ''; // seals the stores' access tokens
   if (!config.channelSecret && (env.WHATSAPP_APP_SECRET || env.META_APP_SECRET || env.PRETEND_PROVIDER === 'true')) throw new Error('CHANNEL_SECRET must be set for the automatic external section');
   const push = { publicKey: env.PUSH_PUBLIC_KEY || '', privateKey: env.PUSH_PRIVATE_KEY || '', subject: env.PUSH_CONTACT || '' };

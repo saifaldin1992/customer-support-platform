@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { asSystem, audit, emit } from '../db.js';
 import { signStaffToken, signCustomerToken } from '../auth.js';
 import { saveAssistant } from './assistant.js';
+import { STILL_THEIRS } from './orders.js';
 import { LANGUAGES, phrase } from '../lang/index.js';
 import { fail } from '../errors.js';
 
@@ -86,9 +87,9 @@ export async function customerSession(pool, input, config) {
   return asSystem(pool, async (c) => {
     const tenant = await tenantByRef(c, text(input.tenantRef, 'TENANT_REF'));
     if (tenant.type !== 'store' || tenant.status !== 'active' || !tenant.internal_on) fail(403, 'TENANT_NOT_ACTIVE');
-    // A chat closed in the last day is still the customer's: they can rate it, and writing in it opens it again.
-    const recent = (await c.query(`SELECT id FROM support.conversations WHERE tenant_id = $1 AND kind = 'customer' AND customer_ref = $2 AND coalesce(context_ref, '') = coalesce($3::text, '')
-      AND (status <> 'closed' OR closed_at > now() - interval '1 day') ORDER BY status = 'closed', created_at DESC LIMIT 1`, [tenant.id, customerRef, context])).rows[0];
+    // A chat closed in the last day is still the customer's: they can rate it, and writing in it opens it again. So is one that got news of an order since.
+    const recent = (await c.query(`SELECT id FROM support.conversations c WHERE tenant_id = $1 AND kind = 'customer' AND customer_ref = $2 AND coalesce(context_ref, '') = coalesce($3::text, '')
+      AND ${STILL_THEIRS('c')} ORDER BY status = 'closed', created_at DESC LIMIT 1`, [tenant.id, customerRef, context])).rows[0];
     const created = !recent && (await c.query(
       `INSERT INTO support.conversations (tenant_id, kind, channel, customer_ref, customer_name, context_ref, language, assistant) VALUES ($1,'customer','widget',$2,$3,$4,$5,(SELECT 'on' FROM support.assistant_settings a WHERE a.tenant_id = $1 AND a.is_on))
        ON CONFLICT (tenant_id, customer_ref, coalesce(context_ref, '')) WHERE kind = 'customer' AND status <> 'closed' AND customer_ref IS NOT NULL DO NOTHING RETURNING id`,

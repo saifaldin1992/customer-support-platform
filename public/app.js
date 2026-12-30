@@ -2,6 +2,8 @@
 // which browsers never send to a server; it is moved to this tab's memory at once.
 import { toJpeg } from './picture.js';
 import { L, follow, $, el, icon, button, switchBox, notice, clock, dayName, say, sure, paintBar, initial, rail, askStars, counted, languageCard } from './ui.js';
+import { orderTools, orderWords, STATES } from './orders.js';
+import { findPhones } from './phones.js';
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.get('token')) { sessionStorage.setItem('staffToken', fragment.get('token')); history.replaceState(null, '', location.pathname + location.search); }
 const settingsNext = fragment.get('settings'); if (settingsNext) history.replaceState(null, '', location.pathname + location.search);
@@ -18,7 +20,7 @@ async function api(path, { method = 'GET', body, key } = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'FAILED'), { status: res.status });
   return data;
 }
-const errors = { TOO_MANY_REPORTS: L`أرسلت بلاغات كثيرة اليوم. حاول غداً.`, INVALID_ARTICLE: L`اكتب السؤال وجوابه.`, RATING_LINKS_OFF: L`روابط التقييم غير مشغّلة في هذه المنصة بعد.`, EMPTY_TITLE: L`اكتب عنوان الشكوى.`, NOT_ASKED: L`وصل تقييم هذه المحادثة من قبل.`, VIEWER_CANNOT_WRITE: L`صلاحيتك للمشاهدة فقط`, FORBIDDEN: L`هذه الخطوة ليست ضمن صلاحيتك`, CONVERSATION_NOT_FOUND: L`لم تعد هذه المحادثة متاحة لك`, BODY_TOO_LARGE: L`الصورة كبيرة جداً. اختر صورة أصغر.`, INVALID_HOURS: L`اختر يوماً واحداً على الأقل، ووقت البداية والنهاية لكل يوم.`, AWAY_TEXT_TOO_LONG: L`اجعل الرد التلقائي أقصر من 500 حرف.`,
+const errors = { ...orderWords, TOO_MANY_REPORTS: L`أرسلت بلاغات كثيرة اليوم. حاول غداً.`, INVALID_ARTICLE: L`اكتب السؤال وجوابه.`, RATING_LINKS_OFF: L`روابط التقييم غير مشغّلة في هذه المنصة بعد.`, EMPTY_TITLE: L`اكتب عنوان الشكوى.`, NOT_ASKED: L`وصل تقييم هذه المحادثة من قبل.`, VIEWER_CANNOT_WRITE: L`صلاحيتك للمشاهدة فقط`, FORBIDDEN: L`هذه الخطوة ليست ضمن صلاحيتك`, CONVERSATION_NOT_FOUND: L`لم تعد هذه المحادثة متاحة لك`, BODY_TOO_LARGE: L`الصورة كبيرة جداً. اختر صورة أصغر.`, INVALID_HOURS: L`اختر يوماً واحداً على الأقل، ووقت البداية والنهاية لكل يوم.`, AWAY_TEXT_TOO_LONG: L`اجعل الرد التلقائي أقصر من 500 حرف.`,
   UNKNOWN_VARIABLE: L`في النص فراغ لا نعرفه. استعمل الفراغات الظاهرة فقط.`, INVALID_READY_TEXT: L`اكتب عنواناً ونصاً لا يزيد عن 1000 حرف.` };
 const explain = (e) => { if (e.message !== 'SIGNED_OUT') say(errors[e.message] || L`تعذر إكمال الخطوة. حاول مرة ثانية.`); };
 
@@ -68,10 +70,22 @@ async function loadList() {
 $('q').oninput = () => { clearTimeout($('q').t); $('q').t = setTimeout(() => loadList().catch(explain), 300); };
 
 async function open(c) {
-  current = c; lastSeq = 0; lastDay = null; note = false; dropPicture(); showReplies(false); forget(); $('text').value = ''; mineSeen = []; about(null); $('here').classList.add('hidden'); $('helper').classList.add('hidden'); $('readyBtn').classList.toggle('hidden', c.kind !== 'customer'); $('rateBtn').classList.toggle('hidden', !me.ratingLinks || me.role === 'viewer' || c.kind === 'team' || (me.side === 'member' && c.kind !== 'customer')); $('msgs').replaceChildren(); $('title').textContent = titleOf(c); $('up').textContent = $(`tab-${c.kind}`)?.textContent || L`الداخلية`;
+  current = c; lastSeq = 0; lastDay = null; note = false; dropPicture(); showReplies(false); forget(); $('text').value = ''; mineSeen = []; numbers = new Set(); orders.forget(); $('order').classList.add('hidden'); about(null); $('here').classList.add('hidden'); $('helper').classList.add('hidden'); $('readyBtn').classList.toggle('hidden', c.kind !== 'customer'); $('rateBtn').classList.toggle('hidden', !me.ratingLinks || me.role === 'viewer' || c.kind === 'team' || (me.side === 'member' && c.kind !== 'customer')); $('msgs').replaceChildren(); $('title').textContent = titleOf(c); $('up').textContent = $(`tab-${c.kind}`)?.textContent || L`الداخلية`;
   $('app').classList.add('open'); $('form').classList.toggle('hidden', me.role === 'viewer' && c.kind !== 'team'); $('noteBtn').classList.toggle('hidden', c.kind === 'team'); showNote(); tools();
-  await loadMessages().catch(explain); loadList().catch(() => {});
+  await loadMessages().catch(explain); loadList().catch(() => {}); showOrders();
 }
+// The customer's orders, beside their chat.
+let numbers = new Set(); // what the customer wrote that looks like a phone number, newest first
+const orders = orderTools({ call: (path, o) => api(`api/${path}`, o), run: (fn) => attempt(fn), close: () => $('dialog').close(), canWrite: () => me.role !== 'viewer', canOrder: () => me.newOrders && !current.store,
+  window: (title, back, ...content) => { $('dialogForm').replaceChildren(...[bar(title, back), ...content].filter(Boolean)); $('dialog').onclose = null; if (!$('dialog').open) $('dialog').showModal(); $('dialog').scrollTop = 0; document.activeElement?.blur(); },
+  write: (text) => { if (note) { note = false; showNote(); } const t = $('text'); t.value = [t.value.trim(), text].filter(Boolean).join('\n'); grow(); t.focus(); },
+  made: async (o, told) => { orders.strip($('order')); await refresh(); if (told) return say(L`سُجّل الطلب رقم ${o.number}، ووصل الزبون خبره`); say(L`سُجّل الطلب رقم ${o.number}. الخبر في صندوق الكتابة، أرسله إن أردت.`); orders.write(o.sentence || ''); } });
+async function showOrders() {
+  const c = current; const mine = c?.kind === 'customer' && !c.store && !me.suspended; $('orderBtn').classList.toggle('hidden', !mine || !me.newOrders); $('ordersBtn').classList.add('hidden'); if (!mine) return;
+  const h = await orders.load({ path: `conversations/${c.id}`, name: titleOf(c), phones: () => [...numbers].reverse() }).catch(() => null); if (!h || current?.id !== c.id) return;
+  $('ordersBtn').classList.toggle('hidden', !h.orders.length); $('ordersBtn').textContent = L`طلباته ${h.counts.all}`; orders.strip($('order'));
+}
+$('orderBtn').onclick = () => attempt(orders.form)(); $('ordersBtn').onclick = () => orders.all();
 $('back').onclick = () => { $('app').classList.remove('open'); current = null; };
 function tools() {
   const own = !current.store; const customer = current.kind === 'customer';
@@ -103,12 +117,14 @@ async function loadMessages() {
   if (current?.id !== id) return;
   $('here').classList.toggle('hidden', !alsoHere.length); $('here').replaceChildren(icon('person'), el('div', { textContent: L`${alsoHere.join(L` و`)} ${alsoHere.length > 1 ? L`يفتحون` : L`يفتح`} هذه المحادثة الآن` })); about(question);
   const fresh = messages.filter((m) => m.sequenceNumber > lastSeq); if (!fresh.length) return seen(readSeq);
-  lastSeq = fresh.at(-1).sequenceNumber;
+  const first = !lastSeq; lastSeq = fresh.at(-1).sequenceNumber;
+  if (!first && fresh.some((m) => m.extra?.order)) showOrders();
   for (const m of fresh) {
+    if (m.senderSide === 'customer') for (const n of findPhones(m.body)) { numbers.delete(n); numbers.add(n); }
     const day = dayName(m.createdAt); if (day !== lastDay) { lastDay = day; $('msgs').append(el('span', { className: 'date', textContent: day })); }
-    const by = [m.note && L`ملاحظة داخلية`, m.senderSide === 'system' ? L`رد تلقائي` : m.mine ? null : m.senderName].filter(Boolean).join(' · ');
+    const by = [m.note && L`ملاحظة داخلية`, m.senderSide === 'system' ? (m.extra?.order ? L`رسالة تلقائية` : L`رد تلقائي`) : m.mine ? null : m.senderName].filter(Boolean).join(' · ');
     const ours = !m.mine && current.kind !== 'team' && (current.kind === 'customer' ? m.senderSide !== 'customer' : m.senderSide === me.side);
-    const bubble = el('div', { className: `msg${m.mine ? ' mine' : ours ? ' ours' : ''}${m.note ? ' note' : ''}` }, by && el('small', { textContent: by }), m.picture && photo(m.picture), m.body, m.removed && el('span', { className: 'gone', textContent: L`حُذفت هذه الرسالة بعد مراجعة المنصة.` }), m.extra && el('small', { textContent: [...(m.extra.cards || []).map((x) => [L`طلب ${x.number}`, x.status].filter(Boolean).join(L`، `)), ...(m.extra.choices || []).map((x) => x.label)].join(' · ') }), me.side === 'member' && me.role !== 'viewer' && m.senderSide === 'customer' && !m.reported && !m.removed ? el('div', { className: 'end' }, el('small', { textContent: clock(m.createdAt) }), reportButton(m)) : el('small', { textContent: [clock(m.createdAt), m.reported && !m.removed && L`أُبلغ عنها`].filter(Boolean).join(' · ') })); $('msgs').append(bubble); if (m.mine && !m.note) mineSeen.push([m.sequenceNumber, bubble.lastChild, clock(m.createdAt)]);
+    const bubble = el('div', { className: `msg${m.mine ? ' mine' : ours ? ' ours' : ''}${m.note ? ' note' : ''}` }, by && el('small', { textContent: by }), m.picture && photo(m.picture), m.body, m.removed && el('span', { className: 'gone', textContent: L`حُذفت هذه الرسالة بعد مراجعة المنصة.` }), (m.extra?.cards || m.extra?.choices) && el('small', { textContent: [...(m.extra.cards || []).map((x) => [L`طلب ${x.number}`, x.status].filter(Boolean).join(L`، `)), ...(m.extra.choices || []).map((x) => x.label)].join(' · ') }), me.side === 'member' && me.role !== 'viewer' && m.senderSide === 'customer' && !m.reported && !m.removed ? el('div', { className: 'end' }, el('small', { textContent: clock(m.createdAt) }), reportButton(m)) : el('small', { textContent: [clock(m.createdAt), m.reported && !m.removed && L`أُبلغ عنها`].filter(Boolean).join(' · ') })); $('msgs').append(bubble); if (m.mine && !m.note) mineSeen.push([m.sequenceNumber, bubble.lastChild, clock(m.createdAt)]);
   }
   seen(readSeq);
   $('msgs').scrollTop = $('msgs').scrollHeight;
@@ -254,7 +270,7 @@ async function showSettings() {
         await api('api/hours', { method: 'PUT', body: { hours: box.checked ? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, days: rows.map((r) => r.read()), awayText: away.value } : null } }); say(L`حُفظ`);
       }), 'quiet')));
     }
-    if (me.side === 'member') parts.push(await helperCard());
+    if (me.side === 'member') parts.push(await helperCard(), await orderNewsCard());
     parts.push(card(L`الردود الجاهزة`, el('div', { className: 'lines' }, ...readyTexts.map((r) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: r.title })), button(L`عدّله`, () => editReply(r, variables), 'link')))), button(L`رد جديد`, () => editReply(null, variables), 'quiet')));
   }
   if (me.side === 'member' && !me.suspended) { const { blocked } = await api('api/blocked'); if (blocked.length) parts.push(card(L`الزبائن المحظورون`, el('div', { className: 'lines' }, ...blocked.map((b) => el('div', { className: 'line' }, el('div', {}, el('b', { textContent: b.customerName || L`زبون` }), el('div', { className: 'sub', textContent: [b.reason, L`حظره ${b.by}`, dayName(b.at)].filter(Boolean).join(' · ') })),
@@ -262,6 +278,13 @@ async function showSettings() {
   $('dialogForm').replaceChildren(...parts); $('dialog').onclose = null; if (!$('dialog').open) $('dialog').showModal(); document.activeElement?.blur();
 }
 const unblockCurrent = async () => { try { await api('api/blocked/remove', { method: 'POST', body: { conversationId: current.id } }); await loadList(); say(L`رُفع الحظر`); } catch (e) { explain(e); } };
+// Which changes of an order are written to the customer's chat by themselves.
+async function orderNewsCard() {
+  const { states } = await api('api/order-messages');
+  return card(L`رسائل حالة الطلب`, hint(L`تُكتب وحدها في محادثة الزبون حين تتغير حالة طلبه.`), el('div', { className: 'lines' }, ...states.map((x) => {
+    const box = switchBox(x.on, STATES[x.state]); box.onchange = attempt(async () => { try { await api('api/order-messages', { method: 'PUT', body: { [x.state]: box.checked } }); say(L`حُفظ`); } catch (e) { box.checked = !box.checked; throw e; } });
+    return el('div', { className: 'line' }, el('div', {}, el('b', { textContent: STATES[x.state] }), el('div', { className: 'sub', textContent: x.text.replace('\n', ' ') })), box); })));
+}
 // The assistant before a person: its switch, what it says about delivery, and the answers it knows.
 async function helperCard() {
   const [{ on, deliveryText }, { articles }] = [await api('api/assistant'), await api('api/knowledge')]; const box = switchBox(on, L`المساعد الآلي`);

@@ -17,4 +17,8 @@ export default {
   weak_rating: 'هەڵسەنگاندنی لاواز: {score} لە 5', new_customer: 'کڕیاری نوێ',
   push_hello: 'ئاگادارکردنەوەکان لێرە کاردەکەن', push_hello_body: 'بۆ هەر نامەیەکی نوێ ئاگادارت دەکەینەوە.', push_message: 'نامە لە {who}', push_assigned: 'گفتوگۆی {who} درایە تۆ', push_escalated: '{store} گفتوگۆیەکی بەرز کردەوە',
   push_ticket: 'سکاڵای نوێ، ژمارە {number}', push_ticket_yours: 'سکاڵای {number} درایە تۆ', push_ticket_late: 'سکاڵای {number} کاتەکەی تێپەڕیوە', push_report: 'ڕاپۆرتێکی نوێ چاوەڕێی پێداچوونەوەتە', push_announcement: 'ڕاگەیاندن لە پلاتفۆرمەوە', push_order: 'داواکاری {order}', push_external: 'دەرەکی · {store}',
+  state_new: 'نوێ', state_preparing: 'ئامادە دەکرێت', state_on_the_way: 'لە ڕێگایە', state_delivered: 'گەیشت', state_cancelled: 'هەڵوەشاوە', state_returned: 'گەڕایەوە',
+  order_new: 'داواکاری ژمارە {order} لە {store} تۆمار کرا.', order_preparing: 'دەست کرا بە ئامادەکردنی داواکاری ژمارە {order}.', order_on_the_way: 'داواکاری ژمارە {order} لە ڕێگایە بۆ لات.', order_delivered: 'داواکاری ژمارە {order} گەیشتە دەستت. سوپاس بۆ متمانەت.',
+  order_cancelled: 'داواکاری ژمارە {order} هەڵوەشێنرایەوە.', order_returned: 'داواکاری ژمارە {order} گەڕایەوە بۆ {store}.', order_reason: 'هۆکار: {reason}', order_ask_why: 'ئەگەر دەتەوێت هۆکارەکەی بزانیت، لێرە بۆمان بنووسە.', order_total: 'کۆی گشتی: {total}', order_now: 'دۆخی داواکاری ژمارە {order} ئێستا: {state}.',
+  no_reason: 'ئەگەر دەتەوێت بیزانیت، لێرە بۆمان بنووسە.', push_external_assigned: '{who} درایە تۆ',
 };

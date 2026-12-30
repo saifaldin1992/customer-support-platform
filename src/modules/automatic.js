@@ -12,6 +12,7 @@ import { seal, unseal } from '../seal.js';
 import { mergeCards } from './external.js';
 import { readAll, fill, hasBlank, asksRating, templateBody } from './ready_texts.js';
 import { linkForContact } from './ratings.js';
+import { factsOf } from './orders.js';
 import { readHours, isOpen, nextOpening } from './hours.js';
 import { cleanJpeg } from './pictures.js';
 import { queuePush } from './notifications.js';
@@ -26,7 +27,7 @@ const nameless = async (client, tenantId) => phrase((await client.query('SELECT 
 // The app approves a text in one language and has no Kurdish (Meta's list, October 2026). The letters say which language a text is in.
 const languageOfText = (body) => { const text = body.replace(/\{\{.*?\}\}/g, ''); return /[\u06CE\u06D5\u06C6\u0695\u06B5]/.test(text) ? 'ckb' : /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en'; };
 const RANK = { queued: 0, sending: 0, unknown: 0, accepted: 1, sent: 2, delivered: 3, read: 4 };
-const EXAMPLES = { customer_name: 'سارة', order_number: '1042', store_name: 'متجر الورد', total: '25,000', courier_name: 'علي', delivery_date: 'غداً', tracking_link: 'https://example.com/t/1042', rating_link: 'https://example.com/rate#abcdefghijkmnpqrstuvwxyz' };
+const EXAMPLES = { customer_name: 'سارة', order_number: '1042', store_name: 'متجر الورد', total: '25,000', courier_name: 'علي', delivery_date: 'غداً', tracking_link: 'https://example.com/t/1042', rating_link: 'https://example.com/rate#abcdefghijkmnpqrstuvwxyz', cancel_reason: 'نفد المنتج', order_link: 'https://example.com/order#abcdefghijkmnpqrstuvwxyz' };
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
 const text = (v, code, max = 200) => { const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!s || s.length > max) fail(400, code); return s; };
 const isId = (v) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(v));
@@ -83,7 +84,7 @@ export function createAutomatic(pool, config) {
           if (a.consent !== true) fail(409, 'NO_CONSENT');
           const ready = (await readAll(client)).find((r) => r.id === input.readyTextId) || fail(404, 'READY_TEXT_NOT_FOUND');
           const t = await usable(client, ctx.tenantId, a.app, ready) || fail(409, 'TEMPLATE_NOT_APPROVED');
-          const facts = { ...(m.context && (await client.query('SELECT facts FROM support.contact_contexts WHERE contact_id = $1 AND ref = $2', [contactId, m.context])).rows[0]?.facts), customer_name: contact.name, store_name: ctx.tenantName };
+          const facts = { ...(m.context && await factsOf(client, config, ctx.tenantId, contactId, m.context, ready.body)), customer_name: contact.name, store_name: ctx.tenantName };
           if (asksRating(ready.body)) { const link = await linkForContact(client, config, ctx.tenantId, contactId, m.context, ctx.userId); if (link.rated) fail(409, 'ALREADY_RATED'); facts.rating_link = link.url; }
           const filled = fill(ready.body, facts); if (filled.missing.length) fail(400, 'BLANK_LEFT');
           Object.assign(m, { kind: 'template', body: filled.text, template: t.id, values: valuesFor(t.body, facts) });
@@ -208,30 +209,35 @@ export function createAutomatic(pool, config) {
     }),
     // "This happened to that order". Sends the store's text for it when everything allows, and otherwise says why not.
     // A delivery is also the moment to ask for a rating, as its own message some hours later, when the store switched that on.
-    async report(tenantRef, input) {
-      const done = await this.tellOnce(tenantRef, input);
-      return input.event === 'delivered' ? { ...done, rating: await this.tellOnce(tenantRef, { ...input, event: 'ask_rating' }) } : done;
+    // The same, for a change that the service wrote down itself: it knows the card, whether or not the platform knows that customer.
+    async reportHere(tenantId, contactId, input) {
+      const ref = await asSystem(pool, async (client) => (await client.query('SELECT external_ref FROM support.tenants WHERE id = $1', [tenantId])).rows[0]?.external_ref);
+      return ref ? this.report(ref, { ...input, contactId: undefined }, contactId) : null;
+    },
+    async report(tenantRef, input, contactId = null) {
+      const done = await this.tellOnce(tenantRef, input, contactId);
+      return input.event === 'delivered' ? { ...done, rating: await this.tellOnce(tenantRef, { ...input, event: 'ask_rating' }, contactId) } : done;
     },
     // One event reaches the customer once, on one app: first where they are talking to the store right now, which costs nothing, then by an approved text.
-    async tellOnce(tenantRef, input) {
+    async tellOnce(tenantRef, input, contactId) {
       const order = input.app ? [known(input.app)] : [...servedApps].sort((x, y) => templated(x) - templated(y)); const said = [];
-      for (const app of order) { const r = await this.tell(tenantRef, input, app); if (r.sent || r.messageId) return { ...r, app }; said.push(r); }
+      for (const app of order) { const r = await this.tell(tenantRef, input, app, contactId); if (r.sent || r.messageId) return { ...r, app }; said.push(r); }
       return said.find((r) => !['NOT_AUTOMATIC', 'NO_ADDRESS', 'NO_CHANNEL'].includes(r.reason)) || said.at(-1);
     },
-    async tell(tenantRef, input, app) {
-      const [event, customerRef, contextRef] = [text(input.event, 'INVALID_EVENT', 50), text(input.customerRef, 'INVALID_CUSTOMER_REF'), text(input.contextRef, 'INVALID_CONTEXT')];
+    async tell(tenantRef, input, app, contactId) {
+      const [event, customerRef, contextRef] = [text(input.event, 'INVALID_EVENT', 50), contactId ? null : text(input.customerRef, 'INVALID_CUSTOMER_REF'), text(input.contextRef, 'INVALID_CONTEXT')];
       return asSystem(pool, async (client) => {
-        const tenant = (await client.query('SELECT id, name, status, external_auto_on FROM support.tenants WHERE external_ref = $1', [tenantRef])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
+        const tenant = (await client.query('SELECT id, name, status, external_auto_on, language FROM support.tenants WHERE external_ref = $1', [tenantRef])).rows[0] || fail(404, 'TENANT_NOT_FOUND');
         const not = (reason) => ({ sent: false, reason });
         if (!tenant.external_auto_on || tenant.status !== 'active') return not('SECTION_OFF');
         if (!(await client.query('SELECT 1 FROM support.auto_texts WHERE tenant_id = $1 AND app = $2 AND event = $3', [tenant.id, app, event])).rows.length) return not('NOT_AUTOMATIC');
-        const contact = (await client.query('SELECT id, name FROM support.contacts WHERE tenant_id = $1 AND external_ref = $2 FOR UPDATE', [tenant.id, customerRef])).rows[0]; if (!contact) return not('CUSTOMER_UNKNOWN');
+        const contact = (await client.query('SELECT id, name FROM support.contacts WHERE tenant_id = $1 AND CASE WHEN $3::uuid IS NULL THEN external_ref = $2 ELSE id = $3::uuid END FOR UPDATE', [tenant.id, customerRef, contactId])).rows[0]; if (!contact) return not('CUSTOMER_UNKNOWN');
         const keyOn = (x) => `event:${x}:${event}:${contact.id}:${contextRef}`; const key = keyOn(app); // one event of one order is one message, however often it is reported and on whichever app
         const before = (await client.query('SELECT id, status, reason FROM support.external_messages WHERE tenant_id = $1 AND idempotency_key = ANY($2) LIMIT 1', [tenant.id, servedApps.map(keyOn)])).rows[0];
         if (before) return before.status === 'held' ? { ...not(before.reason), messageId: before.id } : { sent: true, messageId: before.id, deduped: true };
         const a = (await client.query('SELECT * FROM support.contact_accounts WHERE tenant_id = $1 AND contact_id = $2 AND app = $3 ORDER BY consent DESC NULLS LAST, created_at DESC LIMIT 1', [tenant.id, contact.id, app])).rows[0]; if (!a) return not('NO_ADDRESS');
-        const facts = { ...(await client.query('SELECT facts FROM support.contact_contexts WHERE tenant_id = $1 AND contact_id = $2 AND ref = $3', [tenant.id, contact.id, contextRef])).rows[0]?.facts, customer_name: contact.name, store_name: tenant.name };
         const ready = (await readAll(client, 'external', tenant.id)).find((r) => r.key === event) || fail(400, 'UNKNOWN_EVENT');
+        const facts = { ...await factsOf(client, config, tenant.id, contact.id, contextRef, ready.body), customer_name: contact.name, store_name: tenant.name }; facts.cancel_reason ||= phrase(tenant.language, 'no_reason'); // nobody is there to fill it, and the news should not wait for it
         // Asking for a rating waits until the customer has seen the order, and then for the store to be open.
         let planned = new Date();
         if (asksRating(ready.body)) {

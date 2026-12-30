@@ -22,6 +22,7 @@ import { announce, listAnnouncements, readersOf, readAnnouncement, withdrawAnnou
 import { getAssistant, setAssistant } from './modules/assistant.js';
 import { rate, linkForConversation, looseLink, linkFromPlatform, publicScore, readLink, rateByLink, listRatings, listStores, replyToRating } from './modules/ratings.js';
 import { numbers } from './modules/numbers.js';
+import { myOrders, ordersOfChat, ordersOfContact, getOrderMessages, setOrderMessages, orderOptions, findProducts, createOrder, linkForOrder, linkForMe, readOrderLink, ringForOrder } from './modules/orders.js';
 import { createExternal } from './modules/external.js';
 import { createAutomatic } from './modules/automatic.js';
 import { putTenant, putMember, removeMember, staffSession, customerSession, forgetCustomer } from './modules/integration.js';
@@ -29,7 +30,7 @@ import { putTenant, putMember, removeMember, staffSession, customerSession, forg
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
   '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
   '/ratings': ['service.html', 'text/html'], '/complaints': ['service.html', 'text/html'], '/numbers': ['service.html', 'text/html'], '/reports': ['service.html', 'text/html'], '/announcements': ['service.html', 'text/html'], '/service.js': ['service.js', 'text/javascript'],
-  '/rate': ['rate.html', 'text/html'], '/rate.js': ['rate.js', 'text/javascript'],
+  '/rate': ['rate.html', 'text/html'], '/rate.js': ['rate.js', 'text/javascript'], '/order': ['order.html', 'text/html'], '/order.js': ['order.js', 'text/javascript'], '/orders.js': ['orders.js', 'text/javascript'], '/phones.js': ['phones.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/ui.js': ['ui.js', 'text/javascript'], '/lang.js': ['lang.js', 'text/javascript'], '/lang/en.js': ['lang/en.js', 'text/javascript'], '/lang/ckb.js': ['lang/ckb.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
 const THEME_FILE = /^\/theme\/([a-z0-9][a-z0-9-]*\.(css|svg|woff2|png|json))$/i;
@@ -60,7 +61,7 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/config', open, () => ({ allowDemoLogin: config.allowDemoLogin, platformUrl: config.platformUrl || null }));
 
   // Staff: people of a store or of the platform
-  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null, ratingLinks: Boolean(config.publicUrl), language: ctx.language, mail: config.mail ? { on: ctx.mailOn } : null }));
+  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null, ratingLinks: Boolean(config.publicUrl), newOrders: Boolean(config.orderDesk) && ctx.side === 'member' && ctx.role !== 'viewer', language: ctx.language, mail: config.mail ? { on: ctx.mailOn } : null }));
   on('PATCH', '/api/me', person, ({ ctx, body }) => setOwn(pool, ctx, body));
   on('GET', '/api/members', async (r) => { const ctx = await person(r); if (!Object.values(ctx.sections).some(Boolean)) fail(403, 'SECTION_OFF'); return ctx; }, ({ ctx }) => listMembers(pool, ctx));
   on('GET', '/api/conversations', staff, ({ ctx, query }) => listConversations(pool, ctx, query));
@@ -90,6 +91,10 @@ export function createApp(pool, config, log = console) {
   on('POST', '/api/devices/remove', staff, ({ ctx, body }) => removeDevice(pool, ctx, body));
   on('POST', '/api/conversations/:id/rating', staff, ({ ctx, p, body }) => rate(pool, ctx, p.id, body, config));
   on('POST', '/api/conversations/:id/rating-link', staff, ({ ctx, p }) => linkForConversation(pool, ctx, config, p.id));
+  on('GET', '/api/conversations/:id/orders', staff, ({ ctx, p }) => ordersOfChat(pool, ctx, p.id));
+  on('POST', '/api/conversations/:id/orders', staff, (r) => createOrder(pool, r.ctx, config, { conversationId: r.p.id }, r.body, key(r)));
+  on('GET', '/api/order-messages', staff, ({ ctx }) => getOrderMessages(pool, ctx));
+  on('PUT', '/api/order-messages', staff, ({ ctx, body }) => setOrderMessages(pool, ctx, body));
   on('GET', '/api/knowledge', staff, ({ ctx }) => listArticles(pool, ctx));
   on('POST', '/api/knowledge', staff, ({ ctx, body }) => createArticle(pool, ctx, body));
   on('PUT', '/api/knowledge/:id', staff, ({ ctx, p, body }) => changeArticle(pool, ctx, p.id, body));
@@ -118,6 +123,11 @@ export function createApp(pool, config, log = console) {
   on('POST', '/api/announcements/:id/read', either, ({ ctx, p }) => readAnnouncement(pool, ctx, p.id));
   on('POST', '/api/announcements/:id/withdraw', either, ({ ctx, p }) => withdrawAnnouncement(pool, ctx, p.id));
   on('GET', '/api/numbers', either, ({ ctx, query }) => numbers(pool, ctx, config, query));
+  on('GET', '/api/orders/options', either, ({ ctx }) => orderOptions(pool, ctx, config));
+  on('GET', '/api/orders/products', either, ({ ctx, query }) => findProducts(pool, ctx, config, query.q));
+  // Whoever holds the link of an order, and a phone that wants to hear of it.
+  on('GET', '/api/order', open, ({ req }) => readOrderLink(pool, config, req.headers['x-order-code']));
+  on('POST', '/api/order/device', open, ({ req, body }) => ringForOrder(pool, config, req.headers['x-order-code'], body));
   // Whoever holds a rating link. The code travels in a header, so no log keeps it.
   on('GET', '/api/rate', open, ({ req }) => readLink(pool, req.headers['x-rating-code']));
   on('POST', '/api/rate', open, ({ req, body }) => rateByLink(pool, config, req.headers['x-rating-code'], body));
@@ -134,6 +144,10 @@ export function createApp(pool, config, log = console) {
   on('POST', '/api/external/contacts/:id/merge', outside, ({ ctx, p, body }) => external.mergeContacts(ctx, p.id, body));
   on('POST', '/api/external/contacts/:id/preview', outside, ({ ctx, p, body }) => external.preview(ctx, p.id, body));
   on('POST', '/api/external/contacts/:id/open', byHand, (r) => external.open(r.ctx, r.p.id, r.body, key(r)));
+  on('PUT', '/api/external/contacts/:id/assignee', outside, ({ ctx, p, body }) => external.assign(ctx, p.id, body));
+  on('GET', '/api/external/contacts/:id/orders', outside, ({ ctx, p }) => ordersOfContact(pool, ctx, p.id));
+  on('POST', '/api/external/contacts/:id/orders', outside, (r) => createOrder(pool, r.ctx, config, { contactId: r.p.id }, r.body, key(r)));
+  on('POST', '/api/external/contacts/:id/orders/:ref/link', outside, ({ ctx, p }) => linkForOrder(pool, ctx, config, p.id, p.ref));
   on('PATCH', '/api/external/log/:id', outside, ({ ctx, p, body }) => external.saySent(ctx, p.id, body));
   on('GET', '/api/external/ready-texts', outside, ({ ctx }) => listReadyTexts(pool, ctx, 'external'));
   on('POST', '/api/external/ready-texts', outside, ({ ctx, body }) => saveReadyText(pool, ctx, 'external', null, body));
@@ -165,6 +179,8 @@ export function createApp(pool, config, log = console) {
   on('POST', '/api/widget/messages/:id/report', customer, ({ ctx, p, body }) => reportMessage(pool, ctx, config, p.id, body));
   on('POST', '/api/widget/rating', customer, ({ ctx, body }) => rate(pool, ctx, ctx.conversationId, body, config));
   on('POST', '/api/widget/read', customer, ({ ctx, body }) => markRead(pool, ctx, ctx.conversationId, body.seq));
+  on('GET', '/api/widget/orders', customer, ({ ctx }) => myOrders(pool, ctx, config));
+  on('POST', '/api/widget/orders/:ref/link', customer, ({ ctx, p }) => linkForMe(pool, ctx, config, p.ref));
   on('GET', '/api/widget/knowledge', customer, ({ ctx }) => listArticles(pool, ctx));
 
   // Host platform's server
@@ -261,7 +277,7 @@ const PAGE_RULES = "default-src 'self'; img-src 'self' blob:; style-src 'self' '
 async function page(res, [file, type]) {
   const data = await readFile(new URL(`../public/${file}`, import.meta.url));
   if (file === 'picture.js') res.setHeader('access-control-allow-origin', '*'); // the chat bubble loads it from the store's page
-  const rules = file === 'rate.html' ? PAGE_RULES.replace("img-src 'self'", "img-src 'self' https:") : PAGE_RULES; // the store's logo
+  const rules = ['rate.html', 'order.html'].includes(file) ? PAGE_RULES.replace("img-src 'self'", "img-src 'self' https:") : PAGE_RULES; // the store's logo
   res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'content-security-policy': rules });
   res.end(data);
 }

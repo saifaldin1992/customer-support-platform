@@ -40,10 +40,10 @@ const WORDS = {
 // A word counts when a word of the question begins with it, with or without "the" and "and" in front.
 const says = (text, id) => WORDS[id].some((w) => (w.includes(' ') ? text.includes(w) : text.split(' ').some((x) => x.startsWith(w) || x.replace(/^(وال|بال|لل|ال|و|ب|ل)/, '').startsWith(w))));
 
-async function ordersOf(client, conv, only) {
-  const { rows } = await client.query(`SELECT x.ref, x.facts FROM support.contacts k JOIN support.contact_contexts x ON x.tenant_id = k.tenant_id AND x.contact_id = k.id
-    WHERE k.tenant_id = $1 AND k.external_ref = $2 ORDER BY x.ref = $3 DESC, x.updated_at DESC LIMIT 50`, [conv.tenant_id, conv.customer_ref, conv.context_ref]);
-  const cards = rows.map(({ ref, facts: f }) => ({ ref, number: f.order_number || ref, status: f.status, total: f.total, date: f.delivery_date, courier: f.courier_name, link: /^https:\/\/\S+$/.test(f.tracking_link || '') ? f.tracking_link : undefined }));
+async function ordersOf(client, conv, language, only) {
+  const { rows } = await client.query(`SELECT x.ref, x.facts, x.state FROM support.contacts k JOIN support.contact_contexts x ON x.tenant_id = k.tenant_id AND x.contact_id = k.id
+    WHERE k.tenant_id = $1 AND k.external_ref = $2 ORDER BY x.ref = $3 DESC, coalesce(x.placed_at, x.updated_at) DESC LIMIT 50`, [conv.tenant_id, conv.customer_ref, conv.context_ref]);
+  const cards = rows.map(({ ref, state, facts: f }) => ({ ref, state: state || undefined, number: f.order_number || ref, status: state ? phrase(language, `state_${state}`) : f.status, total: f.total, date: f.delivery_date, courier: f.courier_name, link: /^https:\/\/\S+$/.test(f.tracking_link || '') ? f.tracking_link : undefined }));
   return only ? cards.filter(only) : cards.slice(0, 5);
 }
 const COMMON = new Set(['كيف', 'هل', 'ما', 'من', 'في', 'علي', 'عن', 'هذا', 'هذه', 'كم', 'شنو', 'اريد', 'ممكن', 'عندي', 'انا', 'the', 'and', 'how', 'can', 'what', 'you', 'for', 'have', 'are', 'your', 'چۆن', 'من', 'لە', 'بۆ']);
@@ -68,7 +68,7 @@ export async function answer(client, conv, settings, { body, choice, order, hasP
     const [a] = (await client.query("SELECT body FROM support.knowledge_articles WHERE tenant_id = $1 AND status = 'published' AND id::text = $2", [conv.tenant_id, choice.slice(7)])).rows; if (a) return { body: a.body.slice(0, 5000) };
   }
   if (!id) {
-    const mine = text.length > 1 && await ordersOf(client, conv, (c) => fold(c.number).length > 1 && text.split(' ').includes(fold(c.number)));
+    const mine = text.length > 1 && await ordersOf(client, conv, language, (c) => fold(c.number).length > 1 && text.split(' ').includes(fold(c.number)));
     if (mine?.length && !says(text, 'cancel') && !says(text, 'problem')) return { body: say('your_orders'), extra: { cards: mine.slice(0, 3) } };
     if (mine?.length === 1) order = mine[0].ref;
     id = ['human', 'cancel'].find((k) => says(text, k)) || null;
@@ -81,9 +81,10 @@ export async function answer(client, conv, settings, { body, choice, order, hasP
   }
   if (id === 'human') return give('human', 'handed');
   if (id === 'delivery') return settings.delivery_text ? { body: settings.delivery_text } : give('delivery', 'handed');
-  if (id === 'orders') { const cards = await ordersOf(client, conv); return cards.length ? { body: say('your_orders'), extra: { cards } } : { body: say('no_orders') }; }
+  if (id === 'orders') { const cards = await ordersOf(client, conv, language); return cards.length ? { body: say('your_orders'), extra: { cards } } : { body: say('no_orders') }; }
   if (id === 'cancel' || id === 'problem') {
-    const cards = await ordersOf(client, conv); const picked = order && (await ordersOf(client, conv, (c) => c.ref === order))[0];
+    const cards = (await ordersOf(client, conv, language)).filter((c) => id !== 'cancel' || !['delivered', 'cancelled', 'returned'].includes(c.state)); // one that ended has nothing to cancel
+    const picked = order && (await ordersOf(client, conv, language, (c) => c.ref === order))[0];
     if (!picked && cards.length > 1) return { body: say(`which_${id}`), extra: { cards, pick: id } };
     const one = picked || cards[0]; if (id === 'problem') return give(id, 'handed_problem', { order: one?.number });
     return one ? give(id, 'handed_cancel', { order: one.number }) : give(id, 'handed_cancel_plain');

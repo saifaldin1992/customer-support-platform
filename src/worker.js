@@ -1,16 +1,17 @@
 // Background work: rings phones, hands events to the host platform and marks conversations whose reply is late.
 // Safe to run in more than one process: rows are claimed, so two workers never take the same one at once.
-import crypto from 'node:crypto';
 import { asSystem, emit } from './db.js';
+import { signWebhook } from './auth.js';
 import { sendNotifications } from './modules/notifications.js';
 import { createAutomatic } from './modules/automatic.js';
 import { prunePictures } from './modules/pictures.js';
 import { markLateComplaints } from './modules/tickets.js';
 import { mailUnread } from './modules/mail.js';
 import { closeIdleAssistant } from './modules/assistant.js';
+import { tellOnApps } from './modules/orders.js';
 
 const MAX_ATTEMPTS = 10;
-export const signWebhook = (secret, timestamp, body) => crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+export { signWebhook };
 
 export async function deliverEvents(pool, config, fetchFn = fetch) {
   if (!config.webhookUrl) return 0;
@@ -55,6 +56,7 @@ export function startWorker(pool, config, log = console) {
   let stopped = false; let timer = null; let lastSlow = 0; let running = Promise.resolve();
   const tick = async () => {
     try {
+      while (!stopped && (await tellOnApps(pool, automatic, log)) === 20);
       while (!stopped && config.channelSecret && (await automatic.work()) >= 20);
       while (!stopped && (await sendNotifications(pool, config)) === 20);
       while (!stopped && (await deliverEvents(pool, config)) === 20);

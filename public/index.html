@@ -39,11 +39,14 @@
       <div class="hd"><h1 id="title">اختر محادثة</h1></div></header>
     <div class="tools hidden" id="tools">
       <select id="assign" aria-label="المسؤول"></select>
+      <button type="button" class="quiet hidden" id="orderBtn">إنشاء طلب</button>
+      <button type="button" class="quiet hidden" id="ordersBtn">طلباته</button>
       <button type="button" class="quiet" id="closeBtn"></button>
       <button type="button" class="quiet" id="escalateBtn"></button>
       <button type="button" class="quiet" id="complainBtn">افتح شكوى</button>
       <button type="button" class="quiet" id="blockBtn">احظر الزبون</button>
     </div>
+    <div class="notice order hidden" id="order"></div>
     <div class="notice info hidden" id="here" role="status"></div>
     <div class="notice info hidden" id="helper"></div>
     <div class="msgs" id="msgs" aria-live="polite"></div>

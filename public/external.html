@@ -24,6 +24,12 @@
   <section class="chat">
     <header class="top"><div class="ln"><button type="button" id="back" class="round" aria-label="رجوع"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#back"/></svg></button><div><b>الخارجية</b></div></div>
       <div class="hd"><h1 id="title">اختر زبوناً</h1><button type="button" id="moreBtn" class="round hidden" aria-label="خيارات البطاقة"><svg class="ic" aria-hidden="true"><use href="./theme/icons.svg#more"/></svg></button></div></header>
+    <div class="tools hidden" id="tools">
+      <select id="assign" aria-label="المسؤول"></select>
+      <button type="button" class="quiet hidden" id="orderBtn">إنشاء طلب</button>
+      <button type="button" class="quiet hidden" id="ordersBtn">طلباته</button>
+    </div>
+    <div class="notice order hidden" id="order"></div>
     <div class="scroll" id="card"></div>
   </section>
 </div>

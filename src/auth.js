@@ -11,6 +11,8 @@ export function sameSecret(a, b) {
   const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
   return crypto.timingSafeEqual(h(a), h(b));
 }
+// What the service sends to the platform is signed over the time and the exact text, so the platform can check who sent it.
+export const signWebhook = (secret, timestamp, body) => crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 const now = () => Math.floor(Date.now() / 1000);
 
 export function signStaffToken({ userId, tenantId }, secret, ttlSec) {

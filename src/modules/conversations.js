@@ -31,6 +31,8 @@ export async function listConversations(pool, ctx, { id, kind, status, assigned,
      WHERE ($2::text IS NULL OR c.kind = $2) AND ($3::text IS NULL OR c.status = $3) AND ($4::boolean IS NOT TRUE OR c.assigned_to = $1::uuid)
        AND ($5::text IS NULL OR c.customer_name ILIKE $5 OR c.context_ref ILIKE $5 OR c.title ILIKE $5)
        AND ($6::timestamptz IS NULL OR (coalesce(c.last_message_at, c.created_at), c.id) < ($6::timestamptz, $7::uuid)) AND ($8::uuid IS NULL OR c.id = $8::uuid)
+       -- a chat that only ever carried news of an order has nobody to answer: it is found by searching, and does not fill the inbox
+       AND ($5::text IS NOT NULL OR $8::uuid IS NOT NULL OR c.kind <> 'customer' OR c.status <> 'closed' OR c.last_seq = 0 OR EXISTS (SELECT 1 FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sender_side <> 'system'))
      ORDER BY coalesce(c.last_message_at, c.created_at) DESC, c.id DESC LIMIT ${n + 1}`,
     [ctx.userId, kind || null, status || null, assigned === 'me', search, from[0], from[1], id || null])).rows);
   const page = rows.slice(0, n);

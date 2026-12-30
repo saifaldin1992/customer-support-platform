@@ -16,4 +16,8 @@ export default {
   weak_rating: 'Weak rating: {score} out of 5', new_customer: 'New customer',
   push_hello: 'Notifications work here', push_hello_body: 'You will get a signal for every new message.', push_message: 'Message from {who}', push_assigned: 'The chat with {who} is now yours', push_escalated: '{store} escalated a chat',
   push_ticket: 'New complaint, number {number}', push_ticket_yours: 'Complaint {number} is now yours', push_ticket_late: 'Complaint {number} is past its date', push_report: 'A new report is waiting for your review', push_announcement: 'Announcement from the platform', push_order: 'Order {order}', push_external: 'External · {store}',
+  state_new: 'New', state_preparing: 'Being prepared', state_on_the_way: 'On the way', state_delivered: 'Delivered', state_cancelled: 'Cancelled', state_returned: 'Returned',
+  order_new: 'Your order {order} is placed at {store}.', order_preparing: 'We started preparing your order {order}.', order_on_the_way: 'Your order {order} is on its way to you.', order_delivered: 'Your order {order} was delivered. Thank you for your trust.',
+  order_cancelled: 'Your order {order} was cancelled.', order_returned: 'Your order {order} went back to {store}.', order_reason: 'Reason: {reason}', order_ask_why: 'Write to us here if you want to know why.', order_total: 'Total: {total}', order_now: 'Your order {order} is now: {state}.',
+  no_reason: 'write to us here if you want to know it.', push_external_assigned: '{who} is now yours to answer',
 };

@@ -19,4 +19,9 @@ export default {
   // phone notifications: never what was written, only who and where
   push_hello: 'الإشعارات تعمل هنا', push_hello_body: 'ستصلك إشارة عند كل رسالة جديدة.', push_message: 'رسالة من {who}', push_assigned: 'أُسندت إليك محادثة {who}', push_escalated: '{store} صعّد محادثة',
   push_ticket: 'شكوى جديدة رقم {number}', push_ticket_yours: 'أُسندت إليك الشكوى {number}', push_ticket_late: 'الشكوى {number} تجاوزت موعدها', push_report: 'بلاغ جديد ينتظر مراجعتك', push_announcement: 'إعلان من المنصة', push_order: 'طلب {order}', push_external: 'الخارجية · {store}',
+  // an order's state, and the line the customer gets when it changes
+  state_new: 'جديد', state_preparing: 'قيد التجهيز', state_on_the_way: 'في الطريق', state_delivered: 'وصل', state_cancelled: 'ملغى', state_returned: 'راجع',
+  order_new: 'سُجّل طلبك رقم {order} في {store}.', order_preparing: 'بدأ تجهيز طلبك رقم {order}.', order_on_the_way: 'طلبك رقم {order} في الطريق إليك.', order_delivered: 'وصلك طلبك رقم {order}. شكراً لثقتك بنا.',
+  order_cancelled: 'أُلغي طلبك رقم {order}.', order_returned: 'رجع طلبك رقم {order} إلى {store}.', order_reason: 'السبب: {reason}', order_ask_why: 'اكتب لنا هنا إن أردت معرفة السبب.', order_total: 'المجموع: {total}', order_now: 'طلبك رقم {order} حالته الآن: {state}.',
+  no_reason: 'اكتب لنا هنا إن أردت معرفته.', push_external_assigned: '{who}: صار من مسؤوليتك',
 };
