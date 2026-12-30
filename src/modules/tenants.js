@@ -1,5 +1,6 @@
 // Stores as the platform owner sees them, and the people inside one's own tenant.
 import { asSystem, audit } from '../db.js';
+import { LANGUAGES } from '../lang/index.js';
 import { fail } from '../errors.js';
 
 const ownerOnly = (ctx) => { if (ctx.side !== 'platform' || ctx.role !== 'owner') fail(403, 'FORBIDDEN'); };
@@ -18,6 +19,12 @@ export async function createTenant(pool, ctx, input) {
     await audit(c, ctx, ctx.tenantId, 'tenant.create', 'tenant', tenant.id, null, { slug, name });
     return { tenant };
   });
+}
+// What a person decides for themselves: the language of their screens and mail, and whether they get mail at all.
+export async function setOwn(pool, ctx, { language, mail }) {
+  if (language !== undefined && !LANGUAGES.includes(language)) fail(400, 'INVALID_LANGUAGE'); if (mail !== undefined && typeof mail !== 'boolean') fail(400, 'INVALID_VALUE');
+  await asSystem(pool, (c) => c.query('UPDATE support.users SET language = coalesce($2, language), mail_on = coalesce($3, mail_on) WHERE id = $1', [ctx.userId, language ?? null, mail ?? null]));
+  return { language: language ?? ctx.language, mail: mail ?? ctx.mailOn };
 }
 export const listMembers = (pool, ctx) => asSystem(pool, async (c) => ({
   members: (await c.query('SELECT m.user_id AS id, u.display_name AS name, m.role FROM support.tenant_members m JOIN support.users u ON u.id = m.user_id WHERE m.tenant_id = $1 ORDER BY u.display_name LIMIT 500', [ctx.tenantId])).rows,

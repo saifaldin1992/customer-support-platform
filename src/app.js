@@ -10,21 +10,25 @@ import { staffIdentity, customerIdentity } from './identity.js';
 import { sendMessage, listMessages, markRead } from './modules/messages.js';
 import { listConversations, openConversation, updateConversation, setParticipant } from './modules/conversations.js';
 import { listTickets, readTicket, createTicket, changeTicket, addNote, tellCustomer } from './modules/tickets.js';
-import { listArticles, createArticle, setArticleStatus } from './modules/knowledge.js';
-import { listTenants, createTenant, listMembers } from './modules/tenants.js';
+import { listArticles, createArticle, changeArticle, setArticleStatus } from './modules/knowledge.js';
+import { listTenants, createTenant, listMembers, setOwn } from './modules/tenants.js';
 import { listReadyTexts, repliesFor, saveReadyText, removeReadyText } from './modules/ready_texts.js';
 import { addPicture, readPicture, MAX_PICTURE } from './modules/pictures.js';
 import { addDevice, removeDevice } from './modules/notifications.js';
 import { getHours, setHours } from './modules/hours.js';
+import { blockCustomer, listBlocked, unblockCustomer } from './modules/blocks.js';
+import { reportMessage, listReports, reportPicture, decideReport } from './modules/reports.js';
+import { announce, listAnnouncements, readersOf, readAnnouncement, withdrawAnnouncement, segmentsOf } from './modules/announcements.js';
+import { getAssistant, setAssistant } from './modules/assistant.js';
 import { rate, linkForConversation, looseLink, linkFromPlatform, publicScore, readLink, rateByLink, listRatings, listStores, replyToRating } from './modules/ratings.js';
 import { numbers } from './modules/numbers.js';
 import { createExternal } from './modules/external.js';
 import { createAutomatic } from './modules/automatic.js';
-import { putTenant, putMember, removeMember, staffSession, customerSession } from './modules/integration.js';
+import { putTenant, putMember, removeMember, staffSession, customerSession, forgetCustomer } from './modules/integration.js';
 
 const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text/html'], '/widget-demo': ['widget-demo.html', 'text/html'],
   '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
-  '/ratings': ['service.html', 'text/html'], '/complaints': ['service.html', 'text/html'], '/numbers': ['service.html', 'text/html'], '/service.js': ['service.js', 'text/javascript'],
+  '/ratings': ['service.html', 'text/html'], '/complaints': ['service.html', 'text/html'], '/numbers': ['service.html', 'text/html'], '/reports': ['service.html', 'text/html'], '/announcements': ['service.html', 'text/html'], '/service.js': ['service.js', 'text/javascript'],
   '/rate': ['rate.html', 'text/html'], '/rate.js': ['rate.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/ui.js': ['ui.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
@@ -56,7 +60,8 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/config', open, () => ({ allowDemoLogin: config.allowDemoLogin, platformUrl: config.platformUrl || null }));
 
   // Staff: people of a store or of the platform
-  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null, ratingLinks: Boolean(config.publicUrl) }));
+  on('GET', '/api/me', person, ({ ctx }) => ({ userId: ctx.userId, name: ctx.userName, role: ctx.role, side: ctx.side, tenantId: ctx.tenantId, tenantName: ctx.tenantName, suspended: ctx.suspended, sections: ctx.sections, pushKey: config.push?.publicKey || null, ratingLinks: Boolean(config.publicUrl), language: ctx.language, mail: config.mail ? { on: ctx.mailOn } : null }));
+  on('PATCH', '/api/me', person, ({ ctx, body }) => setOwn(pool, ctx, body));
   on('GET', '/api/members', async (r) => { const ctx = await person(r); if (!Object.values(ctx.sections).some(Boolean)) fail(403, 'SECTION_OFF'); return ctx; }, ({ ctx }) => listMembers(pool, ctx));
   on('GET', '/api/conversations', staff, ({ ctx, query }) => listConversations(pool, ctx, query));
   on('POST', '/api/conversations', staff, ({ ctx, body }) => openConversation(pool, ctx, body));
@@ -66,6 +71,10 @@ export function createApp(pool, config, log = console) {
   on('GET', '/api/conversations/:id/messages', staff, ({ ctx, p, query }) => listMessages(pool, ctx, p.id, query));
   on('POST', '/api/conversations/:id/read', staff, ({ ctx, p, body }) => markRead(pool, ctx, p.id, body.seq));
   on('POST', '/api/messages', staff, (r) => sendMessage(pool, r.ctx, { conversationId: r.body.conversationId, body: r.body.body, pictureId: r.body.pictureId, note: r.body.note === true, idempotencyKey: key(r) }, config));
+  on('POST', '/api/messages/:id/report', staff, ({ ctx, p, body }) => reportMessage(pool, ctx, config, p.id, body));
+  on('POST', '/api/conversations/:id/block', staff, ({ ctx, p, body }) => blockCustomer(pool, ctx, p.id, body));
+  on('GET', '/api/blocked', staff, ({ ctx }) => listBlocked(pool, ctx));
+  on('POST', '/api/blocked/remove', staff, ({ ctx, body }) => unblockCustomer(pool, ctx, body));
   on('POST', '/api/conversations/:id/pictures', staff, ({ ctx, p, query, body }) => addPicture(pool, ctx, p.id, query.note === '1', body), readPictureBody);
   on('GET', '/api/pictures/:id', staff, ({ ctx, p }) => readPicture(pool, ctx, p.id));
   on('GET', '/api/conversations/:id/replies', staff, ({ ctx, p }) => repliesFor(pool, ctx, p.id));
@@ -75,12 +84,15 @@ export function createApp(pool, config, log = console) {
   on('DELETE', '/api/ready-texts/:id', staff, ({ ctx, p }) => removeReadyText(pool, ctx, 'internal', p.id));
   on('GET', '/api/hours', staff, ({ ctx }) => getHours(pool, ctx));
   on('PUT', '/api/hours', staff, ({ ctx, body }) => setHours(pool, ctx, body));
+  on('GET', '/api/assistant', staff, ({ ctx }) => getAssistant(pool, ctx));
+  on('PUT', '/api/assistant', staff, ({ ctx, body }) => setAssistant(pool, ctx, body));
   on('POST', '/api/devices', staff, ({ ctx, body }) => addDevice(pool, ctx, config, body));
   on('POST', '/api/devices/remove', staff, ({ ctx, body }) => removeDevice(pool, ctx, body));
   on('POST', '/api/conversations/:id/rating', staff, ({ ctx, p, body }) => rate(pool, ctx, p.id, body, config));
   on('POST', '/api/conversations/:id/rating-link', staff, ({ ctx, p }) => linkForConversation(pool, ctx, config, p.id));
   on('GET', '/api/knowledge', staff, ({ ctx }) => listArticles(pool, ctx));
   on('POST', '/api/knowledge', staff, ({ ctx, body }) => createArticle(pool, ctx, body));
+  on('PUT', '/api/knowledge/:id', staff, ({ ctx, p, body }) => changeArticle(pool, ctx, p.id, body));
   on('PATCH', '/api/knowledge/:id', staff, ({ ctx, p, body }) => setArticleStatus(pool, ctx, p.id, body));
   on('GET', '/api/admin/tenants', person, ({ ctx }) => listTenants(pool, ctx));
   on('POST', '/api/admin/tenants', person, ({ ctx, body }) => createTenant(pool, ctx, body));
@@ -96,6 +108,15 @@ export function createApp(pool, config, log = console) {
   on('PATCH', '/api/tickets/:id', either, ({ ctx, p, body }) => changeTicket(pool, ctx, p.id, body, config));
   on('POST', '/api/tickets/:id/notes', either, ({ ctx, p, body }) => addNote(pool, ctx, p.id, body));
   on('POST', '/api/tickets/:id/tell', either, ({ ctx, p, body }) => tellCustomer(pool, ctx, config, p.id, body));
+  on('GET', '/api/reports', either, ({ ctx, query }) => listReports(pool, ctx, query));
+  on('GET', '/api/reports/:id/picture', either, ({ ctx, p }) => reportPicture(pool, ctx, p.id));
+  on('POST', '/api/reports/:id', either, ({ ctx, p, body }) => decideReport(pool, ctx, p.id, body));
+  on('GET', '/api/announcements', either, ({ ctx }) => listAnnouncements(pool, ctx));
+  on('GET', '/api/announcements/segments', either, ({ ctx }) => segmentsOf(pool, ctx));
+  on('POST', '/api/announcements', either, (r) => announce(pool, r.ctx, config, r.body, key(r)));
+  on('GET', '/api/announcements/:id/stores', either, ({ ctx, p }) => readersOf(pool, ctx, p.id));
+  on('POST', '/api/announcements/:id/read', either, ({ ctx, p }) => readAnnouncement(pool, ctx, p.id));
+  on('POST', '/api/announcements/:id/withdraw', either, ({ ctx, p }) => withdrawAnnouncement(pool, ctx, p.id));
   on('GET', '/api/numbers', either, ({ ctx, query }) => numbers(pool, ctx, config, query));
   // Whoever holds a rating link. The code travels in a header, so no log keeps it.
   on('GET', '/api/rate', open, ({ req }) => readLink(pool, req.headers['x-rating-code']));
@@ -138,9 +159,10 @@ export function createApp(pool, config, log = console) {
 
   // Customer: one conversation, by the token the store's site received
   on('GET', '/api/widget/messages', customer, ({ ctx, query }) => listMessages(pool, ctx, ctx.conversationId, query));
-  on('POST', '/api/widget/messages', customer, (r) => { limited(r.ctx.conversationId); return sendMessage(pool, r.ctx, { conversationId: r.ctx.conversationId, body: r.body.body, pictureId: r.body.pictureId, idempotencyKey: key(r) }, config); });
+  on('POST', '/api/widget/messages', customer, (r) => { limited(r.ctx.conversationId); return sendMessage(pool, r.ctx, { conversationId: r.ctx.conversationId, body: r.body.body, pictureId: r.body.pictureId, choice: r.body.choice, order: r.body.order, idempotencyKey: key(r) }, config); });
   on('POST', '/api/widget/pictures', customer, (r) => { limited(r.ctx.conversationId); return addPicture(pool, r.ctx, r.ctx.conversationId, false, r.body); }, readPictureBody);
   on('GET', '/api/widget/pictures/:id', customer, ({ ctx, p }) => readPicture(pool, ctx, p.id));
+  on('POST', '/api/widget/messages/:id/report', customer, ({ ctx, p, body }) => reportMessage(pool, ctx, config, p.id, body));
   on('POST', '/api/widget/rating', customer, ({ ctx, body }) => rate(pool, ctx, ctx.conversationId, body, config));
   on('POST', '/api/widget/read', customer, ({ ctx, body }) => markRead(pool, ctx, ctx.conversationId, body.seq));
   on('GET', '/api/widget/knowledge', customer, ({ ctx }) => listArticles(pool, ctx));
@@ -149,6 +171,8 @@ export function createApp(pool, config, log = console) {
   on('PUT', '/api/integration/tenants/:ref', platform, ({ p, body }) => putTenant(pool, p.ref, body));
   on('PUT', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p, body }) => putMember(pool, p.ref, p.userRef, body));
   on('DELETE', '/api/integration/tenants/:ref/members/:userRef', platform, ({ p }) => removeMember(pool, p.ref, p.userRef));
+  on('DELETE', '/api/integration/tenants/:ref/customers/:customerRef', platform, ({ p }) => forgetCustomer(pool, p.customerRef, p.ref));
+  on('DELETE', '/api/integration/customers/:customerRef', platform, ({ p }) => forgetCustomer(pool, p.customerRef));
   on('PUT', '/api/integration/tenants/:ref/contacts/:customerRef', platform, ({ p, body }) => external.putContact(p.ref, p.customerRef, body));
   on('GET', '/api/integration/tenants/:ref/links', platform, ({ p, query }) => external.storeLinks(p.ref, query.text, query.customerRef));
   on('PUT', '/api/integration/tenants/:ref/channels/:app', platform, ({ p, body }) => auto.putChannel(p.ref, p.app, body));

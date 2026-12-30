@@ -1,0 +1,16 @@
+export default {
+  customer: 'Customer',
+  away: 'We got your message. We are closed right now and will reply when we open.',
+  hello: 'Welcome. I am the automatic assistant at {store}. Choose what you need, or type your question.',
+  orders: 'My orders', delivery: 'Delivery', cancel: 'Cancel an order', problem: 'I have a problem', human: 'Talk to a person',
+  your_orders: 'Here are your latest orders:', no_orders: 'I could not find an order of yours here. If you want a person to look for it, press "Talk to a person".',
+  which_cancel: 'Which order do you want to cancel?', which_problem: 'Which order is it about?', which_answer: 'I found more than one answer. Which one do you mean?',
+  missed: 'I did not understand your question. Choose one of the buttons, or put it in other words.',
+  handed: 'I passed you to {store}. A person will answer you here.',
+  handed_cancel: 'I told {store} that you want to cancel order {order}. It is not cancelled yet. A person will answer you here.',
+  handed_cancel_plain: 'I told {store} that you want to cancel. Nothing is cancelled yet. A person will answer you here.',
+  handed_problem: 'I passed the problem to {store}. Write what happened or send a picture, and a person will answer you here.',
+  forgotten: 'Complaint of a customer who deleted their account',
+  mail_subject: 'New message from {from}', mail_customer: 'Hello. {from} sent you a message that you have not opened yet.', mail_staff: 'A message from {from} has been waiting at {store} for half an hour.', mail_open: 'Open it here:',
+  mail_why_customer: 'To protect your privacy, the message itself is not in this mail.', mail_why_staff: 'The message itself is not in this mail. You can switch this mail off in the settings of your messages.',
+};

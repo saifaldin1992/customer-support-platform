@@ -4,7 +4,7 @@ import { fail } from '../errors.js';
 
 // The only blanks a text may have, by the name people type and the fact that fills it.
 export const VARIABLES = { 'اسم_الزبون': 'customer_name', 'رقم_الطلب': 'order_number', 'اسم_المتجر': 'store_name', 'المبلغ': 'total', 'اسم_المندوب': 'courier_name', 'موعد_التوصيل': 'delivery_date', 'رابط_التتبع': 'tracking_link', 'رابط_التقييم': 'rating_link' };
-export const FACTS = Object.values(VARIABLES).filter((f) => !['customer_name', 'store_name', 'rating_link'].includes(f));
+export const FACTS = [...Object.values(VARIABLES).filter((f) => !['customer_name', 'store_name', 'rating_link'].includes(f)), 'status']; // the status is for the assistant, which shows a customer their own orders
 
 const BUILT_IN = { external: [
   { key: 'order_received', title: 'استلام الطلب', body: 'أهلاً {{اسم_الزبون}}، وصلنا طلبك رقم {{رقم_الطلب}} في {{اسم_المتجر}} ومجموعه {{المبلغ}}.\nاكتب لنا كلمة نعم لنبدأ تجهيزه.' },

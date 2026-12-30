@@ -21,11 +21,12 @@ export async function listConversations(pool, ctx, { id, kind, status, assigned,
   const rows = await withIdentity(pool, ctx, async (client) => (await client.query(
     `SELECT c.*, coalesce(c.last_message_at, c.created_at)::text AS sort_key, rt.score, rt.comment, lm.body AS last_body, lm.picture_id AS last_picture, lm.sender_name AS last_sender, lm.visibility AS last_visibility,
        (SELECT count(*) FROM (SELECT 1 FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id
-          AND m.sequence_number > coalesce(r.last_read_seq, 0) AND m.sender_id IS DISTINCT FROM $1::uuid AND m.sender_side <> 'system' LIMIT 100) x) AS unread
+          AND m.sequence_number > coalesce(r.last_read_seq, 0) AND m.sender_id IS DISTINCT FROM $1::uuid AND m.sender_side <> 'system' AND m.removed_at IS NULL LIMIT 100) x) AS unread,
+       EXISTS (SELECT 1 FROM support.blocked_customers b WHERE b.tenant_id = c.tenant_id AND b.customer_ref = c.customer_ref) AS blocked
      FROM support.conversations c
      LEFT JOIN support.conversation_reads r ON r.tenant_id = c.tenant_id AND r.conversation_id = c.id AND r.reader = $1::uuid::text
      LEFT JOIN LATERAL (SELECT score, comment FROM support.ratings x WHERE x.conversation_id = c.id AND (x.tenant_id = c.tenant_id OR c.kind = 'support') ORDER BY created_at DESC LIMIT 1) rt ON TRUE
-     LEFT JOIN LATERAL (SELECT body, sender_name, visibility, picture_id FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sender_side <> 'system'
+     LEFT JOIN LATERAL (SELECT body, sender_name, visibility, picture_id FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sender_side <> 'system' AND m.removed_at IS NULL
        ORDER BY sequence_number DESC LIMIT 1) lm ON TRUE
      WHERE ($2::text IS NULL OR c.kind = $2) AND ($3::text IS NULL OR c.status = $3) AND ($4::boolean IS NOT TRUE OR c.assigned_to = $1::uuid)
        AND ($5::text IS NULL OR c.customer_name ILIKE $5 OR c.context_ref ILIKE $5 OR c.title ILIKE $5)
@@ -37,13 +38,13 @@ export async function listConversations(pool, ctx, { id, kind, status, assigned,
   const last = page.at(-1);
   return {
     conversations: page.map((r) => ({ ...shape(r), store: ctx.side === 'platform' && r.tenant_id !== ctx.tenantId ? names[r.tenant_id] : undefined,
-      unread: Number(r.unread), rating: r.score ? { score: r.score, comment: r.comment } : null, lastMessage: r.last_body === null ? null : { hasPicture: r.last_picture !== null, body: r.last_body.slice(0, 140), senderName: r.last_sender, note: r.last_visibility === 'note' } })),
+      unread: r.assistant === 'on' ? 0 : Number(r.unread), rating: r.score ? { score: r.score, comment: r.comment } : null, lastMessage: r.last_body === null ? null : { hasPicture: r.last_picture !== null, body: r.last_body.slice(0, 140), senderName: r.last_sender, note: r.last_visibility === 'note' } })),
     nextCursor: rows.length > n ? Buffer.from(JSON.stringify([last.sort_key, last.id])).toString('base64url') : null,
   };
 }
 const shape = (r) => ({
   id: r.id, kind: r.kind, topic: r.topic, title: r.title, channel: r.channel, status: r.status, customerName: r.customer_name, contextRef: r.context_ref,
-  assignedTo: r.assigned_to, escalated: r.escalated_at !== null, slaBreached: r.sla_breached, lastSeq: Number(r.last_seq), lastMessageAt: r.last_message_at, createdAt: r.created_at,
+  assignedTo: r.assigned_to, escalated: r.escalated_at !== null, blocked: r.blocked === true, assistant: r.assistant, handedOver: r.assistant === 'done' ? r.assistant_note : null, slaBreached: r.sla_breached, lastSeq: Number(r.last_seq), lastMessageAt: r.last_message_at, createdAt: r.created_at,
 });
 const tenantNames = (pool, ids) => asSystem(pool, async (c) =>
   Object.fromEntries((await c.query('SELECT id, name FROM support.tenants WHERE id = ANY($1::uuid[])', [[...new Set(ids)]])).rows.map((t) => [t.id, t.name])));

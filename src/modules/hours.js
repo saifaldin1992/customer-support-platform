@@ -1,8 +1,8 @@
 // Opening hours: when a reply is due, and the one automatic reply a customer gets while the store is closed.
 import { withIdentity, audit } from '../db.js';
+import { phrase } from '../lang/index.js';
 import { fail } from '../errors.js';
 
-export const AWAY_TEXT = 'وصلتنا رسالتك. نحن خارج وقت الدوام الآن، ونرد عليك حين نفتح.';
 const DAY = 1440;
 const minutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const span = (d) => { if (!d) return null; const [a, b] = d.map(minutes); return [a, b <= a ? b + DAY : b]; };
@@ -47,7 +47,7 @@ export const readHours = async (client, tenantId) => (await client.query('SELECT
 
 export const getHours = (pool, ctx) => withIdentity(pool, ctx, async (client) => {
   const h = await readHours(client, ctx.tenantId);
-  return { hours: h && { timeZone: h.time_zone, days: h.days, awayText: h.away_text }, defaultAwayText: AWAY_TEXT };
+  return { hours: h && { timeZone: h.time_zone, days: h.days, awayText: h.away_text }, defaultAwayText: phrase(ctx.storeLanguage, 'away') };
 });
 // No hours at all means always open, which is also how a store starts.
 export async function setHours(pool, ctx, input) {

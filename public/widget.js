@@ -15,6 +15,8 @@ button{font:600 14px/1.4 var(--font-text);min-height:44px;padding:0 12px;border:
 .h .l{width:40px;height:40px;flex:none;border-radius:var(--r-2);display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font:800 20px/1 var(--font-head);object-fit:cover}.h button{width:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
 .m{flex:1;overflow:auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:8px}.d{align-self:center;color:var(--ink-2);font-size:12px}
 .x{max-width:82%;padding:10px 14px;border-radius:var(--r-3);background:var(--surface);box-shadow:var(--shadow-1);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}.x.me{background:var(--accent);color:var(--on-accent);box-shadow:none;align-self:flex-start}.x small{display:block;font-size:12px;opacity:.85}
+.t{display:flex;gap:8px;padding:0 16px 12px;overflow:auto;scrollbar-width:none;flex:none}.t button,.o button,.o a{background:var(--surface);box-shadow:var(--shadow-1);white-space:nowrap;flex:none}
+.o{display:grid;gap:8px;margin-top:8px}.o>div{padding:10px 12px;border-radius:var(--r-2);background:var(--fill)}.o b{font-weight:600}.o span{display:block;font-size:12px;color:var(--ink-2)}.o button,.o a{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:8px;padding:0 12px;border-radius:var(--r-2);color:var(--ink);font-weight:600;text-decoration:none;white-space:normal}.o>button{margin:0}
 .s{margin:0 16px 8px;padding:10px 12px;border-radius:var(--r-2);background:var(--warn-0);color:var(--warn)}
 form{display:flex;gap:8px;padding:0 16px max(16px,env(safe-area-inset-bottom));align-items:end}textarea,input{font:400 16px/1.5 var(--font-text);color:var(--ink);background:var(--surface);border:0;border-radius:var(--r-2)}textarea{flex:1;height:48px;padding:12px;resize:none}textarea:focus,input:focus{outline:0;box-shadow:inset 0 0 0 2px var(--accent)}::placeholder{color:var(--ink-2);opacity:.85}
 form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-accent);font:800 16px/1 var(--font-head)}form .c{width:48px;min-height:48px;padding:0;display:grid;place-items:center;background:var(--surface);flex:none}
@@ -43,9 +45,9 @@ form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-a
     const badge = el('span', { className: 'n', hidden: true }); const bubble = el('button', { className: 'b', ariaLabel: title }, icon('chat'), badge);
     const list = el('div', { className: 'm' }); list.setAttribute('aria-live', 'polite'); const state = el('div', { className: 's', hidden: true }); state.setAttribute('role', 'status');
     const text = el('textarea', { maxLength: 5000, placeholder: 'اكتب رسالتك', ariaLabel: 'رسالتك' }); const file = el('input', { type: 'file', accept: 'image/*', hidden: true }); const add = el('button', { type: 'button', className: 'c', ariaLabel: 'صورة', onclick: () => file.click() }, icon('photo'));
-    const form = el('form', {}, add, file, text, el('button', { className: 'g' }, 'أرسل')); const thumb = el('img', { alt: 'الصورة التي سترسلها' }); const strip = el('div', { className: 'a', hidden: true }, thumb, el('button', { type: 'button', onclick: () => attach(null) }, 'أزل الصورة')); const ask = el('div', { className: 'q', hidden: true });
+    const form = el('form', {}, add, file, text, el('button', { className: 'g' }, 'أرسل')); const thumb = el('img', { alt: 'الصورة التي سترسلها' }); const strip = el('div', { className: 'a', hidden: true }, thumb, el('button', { type: 'button', onclick: () => attach(null) }, 'أزل الصورة')); const ask = el('div', { className: 'q', hidden: true }); const tray = el('div', { className: 't', hidden: true });
     const letter = [...name.replace(/^(متجر|شركة)\s+/, '').trim()][0];
-    const panel = el('div', { className: 'p', hidden: !expanded }, el('div', { className: 'h' }, ...(logo ? [el('img', { className: 'l', src: logo, alt: '' })] : letter ? [el('span', { className: 'l' }, letter)] : []), el('div', {}, el('b', {}, name || title), ...(name ? [el('span', {}, 'يجيبك المتجر هنا')] : [])), el('button', { type: 'button', ariaLabel: 'إغلاق', onclick: () => bubble.click() }, icon('close'))), list, ask, state, strip, form);
+    const panel = el('div', { className: 'p', hidden: !expanded }, el('div', { className: 'h' }, ...(logo ? [el('img', { className: 'l', src: logo, alt: '' })] : letter ? [el('span', { className: 'l' }, letter)] : []), el('div', {}, el('b', {}, name || title), ...(name ? [el('span', {}, 'يجيبك المتجر هنا')] : [])), el('button', { type: 'button', ariaLabel: 'إغلاق', onclick: () => bubble.click() }, icon('close'))), list, ask, state, tray, strip, form);
     root.append(el('link', { rel: 'stylesheet', href: `${service}theme/theme.css` }), el('style', {}, css), panel, bubble); document.body.append(host);
     let day = '', last = 0, unread = 0, pending = null, picture = null, asking = '', timer, busy = false, stopped = false;
     const say = (t) => { state.textContent = t || ''; state.hidden = !t; };
@@ -69,25 +71,37 @@ form .g{min-height:48px;padding:0 20px;background:var(--accent);color:var(--on-a
       done.onclick = async () => { try { const { next } = await call('api/widget/rating', { about: q.about, score, comment: words.value }); if (next) question(next); else ask.replaceChildren('شكراً لك.'); } catch { say('لم يصل تقييمك. حاول مرة ثانية.'); } };
       ask.replaceChildren(q.about === 'platform' ? `وكيف كان فريق ${q.name} معك؟` : 'كيف كانت خدمتنا؟', el('div', {}, ...marks), words, el('div', {}, done));
     }
+    // The assistant's part: its buttons above the box while it answers, and what it shows under its words.
+    let hello = null;
+    function helping(a) {
+      tray.hidden = !a; if (!a) return; if (!last && !hello) { hello = el('div', { className: 'x' }, a.hello); list.append(hello); }
+      if (!tray.children.length) tray.append(...a.buttons.map((b) => el('button', { type: 'button', onclick: () => send({ body: b.label, choice: b.id }) }, b.label)));
+    }
+    function shown({ cards = [], choices = [], pick }) {
+      return el('div', { className: 'o' }, ...cards.map((c) => el('div', {}, el('b', {}, `طلب ${c.number}`), ...[c.status, c.total && `المبلغ ${c.total}`, c.date && `موعد التوصيل ${c.date}`, c.courier && `المندوب ${c.courier}`].filter(Boolean).map((x) => el('span', {}, x)),
+        ...(pick ? [el('button', { type: 'button', onclick: () => send({ body: `طلب ${c.number}`, choice: pick, order: c.ref }) }, 'هذا الطلب')] : c.link ? [el('a', { href: c.link, target: '_blank', rel: 'noopener noreferrer' }, 'تتبّع الطلب')] : []))),
+      ...choices.map((c) => el('button', { type: 'button', onclick: () => send({ body: c.label, choice: c.id }) }, c.label)));
+    }
     async function load() {
       if (busy) return; busy = true;
       try {
-        const { messages, question: q } = await call(`api/widget/messages?limit=100${last ? `&after=${last}` : ''}`); const fresh = messages.filter((m) => m.sequenceNumber > last);
-        for (const m of fresh) { last = m.sequenceNumber; if (!m.mine && panel.hidden) unread++; const on = dayName(m.createdAt); if (on !== day) { day = on; list.append(el('span', { className: 'd' }, on)); } list.append(el('div', { className: `x${m.mine ? ' me' : ''}` }, ...(m.mine ? [] : [el('small', {}, m.senderName)]), ...(m.picture ? [photo(m.picture)] : []), m.body, el('small', {}, clock(m.createdAt)))); }
-        if (q || !ask.textContent.startsWith('شكراً')) question(q); if (fresh.some((m) => m.mine)) question(null);
+        const { messages, question: q, assistant } = await call(`api/widget/messages?limit=100${last ? `&after=${last}` : ''}`); const fresh = messages.filter((m) => m.sequenceNumber > last);
+        for (const m of fresh) { last = m.sequenceNumber; if (!m.mine && panel.hidden) unread++; const on = dayName(m.createdAt); if (on !== day) { day = on; list.append(el('span', { className: 'd' }, on)); } list.append(el('div', { className: `x${m.mine ? ' me' : ''}` }, ...(m.mine ? [] : [el('small', {}, m.senderName)]), ...(m.picture ? [photo(m.picture)] : []), m.body, ...(m.extra ? [shown(m.extra)] : []), el('small', {}, clock(m.createdAt)))); }
+        if (q || !ask.textContent.startsWith('شكراً')) question(q); if (fresh.some((m) => m.mine)) question(null); helping(q ? null : assistant);
         if (fresh.length) { list.scrollTop = list.scrollHeight; if (!panel.hidden) call('api/widget/read', { seq: last }).catch(() => {}); }
         badge.textContent = unread; badge.hidden = !unread; if (!pending) say('');
       } catch (e) { if (e.status === 401 || e.status === 403) { stopped = true; say('انتهت هذه المحادثة. حدّث الصفحة لتكملها.'); } } finally { busy = false; }
     }
     const loop = async () => { if (!document.hidden) await load(); if (!stopped) timer = setTimeout(loop, panel.hidden ? 15000 : 4000); }; loop();
     bubble.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) { unread = 0; badge.hidden = true; list.scrollTop = list.scrollHeight; text.focus(); if (last) call('api/widget/read', { seq: last }).catch(() => {}); clearTimeout(timer); loop(); } };
-    form.onsubmit = async (e) => {
-      e.preventDefault(); const body = text.value.trim(); if ((!body && !picture) || form.busy) return; if (!pending || pending.body !== body || pending.picture !== picture) pending = { body, picture, key: crypto.randomUUID() }; form.busy = true;
-      try { 
-        if (pending.picture && !pending.pictureId) pending.pictureId = (await call('api/widget/pictures', pending.picture)).pictureId;
-        await call('api/widget/messages', { body, pictureId: pending.pictureId }, pending.key); pending = null; text.value = ''; attach(null); say(''); await load(); }
-      catch (err) { say(err.status === 429 ? 'أرسلت رسائل كثيرة. انتظر دقيقة ثم أرسل.' : 'لم تصل رسالتك. اضغط أرسل مرة ثانية.'); } finally { form.busy = false; }
-    };
+    form.onsubmit = (e) => { e.preventDefault(); const body = text.value.trim(); if (body || picture) send({ body, picture }); };
+    async function send(what) { // a try that failed keeps its key, so sending it again cannot write it twice
+      if (form.busy) return; if (!pending || ['body', 'picture', 'choice', 'order'].some((k) => pending[k] !== what[k])) pending = { ...what, key: crypto.randomUUID() }; form.busy = true;
+      try {
+        const { body, choice, order, key } = pending; if (pending.picture && !pending.pictureId) pending.pictureId = (await call('api/widget/pictures', pending.picture)).pictureId;
+        await call('api/widget/messages', { body, pictureId: pending.pictureId, choice, order }, key); pending = null; if (!choice) { text.value = ''; attach(null); } say(''); await load(); }
+      catch (err) { say(err.status === 429 ? 'أرسلت رسائل كثيرة. انتظر دقيقة ثم أرسل.' : 'لم تصل رسالتك. حاول مرة ثانية.'); } finally { form.busy = false; }
+    }
     return { close() { stopped = true; clearTimeout(timer); host.remove(); } };
   } };
 })();

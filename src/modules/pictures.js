@@ -39,7 +39,7 @@ export function cleanJpeg(input) {
 }
 
 export async function addPicture(pool, ctx, conversationId, note, input) {
-  if (note && ctx.side === 'customer') fail(403, 'FORBIDDEN');
+  if (note && ctx.side === 'customer') fail(403, 'FORBIDDEN'); if (ctx.blocked) fail(403, 'BLOCKED');
   const { bytes, width, height } = cleanJpeg(input);
   return withIdentity(pool, ctx, async (client) => {
     const conv = (await client.query('SELECT tenant_id, kind FROM support.conversations WHERE id = $1', [conversationId || null])).rows[0];

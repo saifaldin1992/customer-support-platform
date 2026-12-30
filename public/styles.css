@@ -105,7 +105,7 @@ label{display:block;color:var(--ink-2)}label+input,label+select,label+textarea{m
 /* the page of ratings, complaints and numbers: one column */
 .one{flex:1;display:flex;flex-direction:column;min-height:0}
 .tabs a{display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--r-2);color:var(--ink-2);font-weight:600;text-decoration:none}.tabs [aria-current]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-1)}
-#here{margin:12px 16px 0;padding:8px 12px;flex:none}#question{margin:12px 16px 0;text-align:center;flex:none}
+#here,#helper{margin:12px 16px 0;padding:8px 12px;flex:none}#question{margin:12px 16px 0;text-align:center;flex:none}
 /* the page behind a rating link */
 .rate{min-height:100dvh}.rate .top{padding-bottom:64px}.rate .top .ln{max-width:460px;margin:0 auto}.rate .letter{overflow:hidden}.rate .letter img{width:100%;height:100%;object-fit:cover;background:#fff;display:block}
 .rate .top .ln b{font:800 var(--size-4)/1.5 var(--font-head)}
