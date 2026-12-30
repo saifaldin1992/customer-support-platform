@@ -10,8 +10,8 @@ export async function withIdentity(pool, ctx, fn) {
     // set_config(..., true) is SET LOCAL that accepts parameters: it ends with the transaction.
     await client.query(
       `SELECT set_config('support.side', $1, true), set_config('support.tenant_id', $2, true), set_config('support.user_id', $3, true),
-              set_config('support.role', $4, true), set_config('support.conversation_id', $5, true), set_config('support.suspended', $6, true)`,
-      [ctx.side, ctx.tenantId || '', ctx.userId || '', ctx.role || '', ctx.conversationId || '', ctx.suspended ? 'on' : '']
+              set_config('support.role', $4, true), set_config('support.conversation_id', $5, true), set_config('support.suspended', $6, true), set_config('support.language', $7, true)`,
+      [ctx.side, ctx.tenantId || '', ctx.userId || '', ctx.role || '', ctx.conversationId || '', ctx.suspended ? 'on' : '', ctx.storeLanguage || '']
     );
     const result = await fn(client);
     await client.query('COMMIT');

@@ -14,4 +14,7 @@ export default {
   forgotten: 'سکاڵای کڕیارێک کە هەژمارەکەی سڕیوەتەوە',
   mail_subject: 'نامەیەکی نوێ لە {from}', mail_customer: 'سڵاو. نامەیەکت لە {from} بۆ هاتووە و هێشتا نەتکردووەتەوە.', mail_staff: 'نامەیەک لە {from} نیو کاتژمێرە لە {store} چاوەڕێیە.', mail_open: 'لێرەوە بیکەرەوە:',
   mail_why_customer: 'بۆ پاراستنی تایبەتمەندیت، دەقی نامەکە لەم ئیمەیڵەدا نییە.', mail_why_staff: 'دەقی نامەکە لەم ئیمەیڵەدا نییە. دەتوانیت لە ڕێکخستنەکانی نامەکان ئەم ئیمەیڵە بوەستێنیت.',
+  weak_rating: 'هەڵسەنگاندنی لاواز: {score} لە 5', new_customer: 'کڕیاری نوێ',
+  push_hello: 'ئاگادارکردنەوەکان لێرە کاردەکەن', push_hello_body: 'بۆ هەر نامەیەکی نوێ ئاگادارت دەکەینەوە.', push_message: 'نامە لە {who}', push_assigned: 'گفتوگۆی {who} درایە تۆ', push_escalated: '{store} گفتوگۆیەکی بەرز کردەوە',
+  push_ticket: 'سکاڵای نوێ، ژمارە {number}', push_ticket_yours: 'سکاڵای {number} درایە تۆ', push_ticket_late: 'سکاڵای {number} کاتەکەی تێپەڕیوە', push_report: 'ڕاپۆرتێکی نوێ چاوەڕێی پێداچوونەوەتە', push_announcement: 'ڕاگەیاندن لە پلاتفۆرمەوە', push_order: 'داواکاری {order}', push_external: 'دەرەکی · {store}',
 };

@@ -10,13 +10,15 @@ The service comes with a neutral look. A platform gives it its own without touch
 | --- | --- |
 | `theme.css` | Every value the screens use, for day and night: colours, text sizes, corners, shadows |
 | `fonts.css` | `@font-face` lines only. Put the `.woff2` files beside it |
-| `icons.svg` | One `<symbol>` per icon. Keep the names. `var(--live)` inside a drawing takes the second colour |
+| `icons.svg` | One `<symbol>` per icon. Keep the names. The file replaces the whole set, so a new version may need new icons in yours (the last four: `helper`, `block`, `report`, `announce`). `var(--live)` inside a drawing takes the second colour |
 | `logo.svg` | Shown at the top of the side menu on a computer, on the main colour |
 | `manifest.json`, `icon-192.png`, `icon-512.png` | The name and icon when someone adds the page to their phone's home screen |
 
 File names use letters, digits and hyphens, and end in `css`, `svg`, `woff2`, `png` or `json`. Everything in the folder is public to anyone who opens the service.
 
 Keep enough contrast when you choose colours: `--on-accent` on `--accent`, and each state's text on its ground, at 4.5 to 1 or more.
+
+Kurdish headings use the text typeface, because many heading typefaces lack its letters. If yours has them, set `--font-head` again under `:lang(ckb)` in your `theme.css`.
 
 ## The chat bubble
 

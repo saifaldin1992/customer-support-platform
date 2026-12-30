@@ -25,7 +25,7 @@ test('a rating link opens without signing in, works once, and shows nothing abou
   const c = await talk('link-1'); const made = (await as('a-agent', 'POST', `/conversations/${c.conversationId}/rating-link`)).body;
   assert.match(made.url, /^https:\/\/service\.example\/rate#[a-z2-9]{24}$/);
   assert.equal((await as('a-agent', 'POST', `/conversations/${c.conversationId}/rating-link`)).body.url, made.url, 'asking again gives the same link');
-  const before = await link(made.url); assert.deepEqual(before.body, { name: 'Store a', about: 'store', color: null, logo: null, state: 'open', score: null, reply: null });
+  const before = await link(made.url); assert.deepEqual(before.body, { name: 'Store a', about: 'store', color: null, logo: null, state: 'open', score: null, reply: null, language: 'ar' });
   for (const body of [{}, { score: 0 }, { score: '5' }, { score: 5, comment: 'x'.repeat(501) }]) assert.equal((await link(made.url, body)).status, 400);
   const both = await Promise.all([link(made.url, { score: 4, comment: 'ممتاز، رقمي 1' }), link(made.url, { score: 1 })]);
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409], 'two at once are one rating');

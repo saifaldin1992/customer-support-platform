@@ -28,6 +28,13 @@ Made for daily work:
 - **Opening hours**: one automatic reply while the store is closed, and the night does not count as a late reply.
 - **Rating**: one question to the customer after a conversation is closed.
 - **Who else is here**: staff see a colleague who has the same chat open, and how far the customer has read.
+- **An assistant before a person**, off until a store switches it on. It works with buttons: my orders, delivery, cancel an order, I have a problem, talk to a person. It shows only what your platform sent about that customer's own orders, and the store's own published answers. It never cancels, promises or guesses: it passes the customer to a person with a line saying what they want, and it does so by itself after two questions it cannot answer.
+- **Blocking**: a store can stop a customer from writing to it. The customer still reads what was said, and other stores are not told.
+- **Reporting a message**: a customer or a store reports one message. The platform's team sees that message alone, not the conversation, and removes it or leaves it.
+- **Announcements** from the platform's owner to every store, or to groups your platform names (a city, a plan), with who has read them.
+- **Mail about an unread message**, after half an hour: who wrote and where to open it, never what was written. Off until `MAIL_SENDER` is set. Your platform sends it, or another sender is one file in `src/mail/`.
+- **Erasing a customer** when their account is deleted: their chats, pictures and cards go. What stays has no name and no words: the score of a rating, the number of a complaint.
+- **Arabic, English and Kurdish (Sorani)**: the screens, the bubble, the ready texts, the automatic replies and the notifications. Each person picks their own; a store has one for its customers.
 
 ## Ratings, complaints and numbers
 
@@ -96,15 +103,18 @@ The tests create and drop their own databases. Without a Postgres they fail; the
 ## What it does today
 
 Conversations of every kind above, internal notes, assignee, unread counts, search by customer, order or title, late-reply marking,
-pictures, ready replies, phone notifications, opening hours, ratings, tickets, knowledge articles, customer cards, ready texts and app links, automatic WhatsApp, signed events to the host platform, an audit trail,
+pictures, ready replies, phone notifications, opening hours, the assistant, blocking and reports, announcements, mail about unread messages, ratings, complaints, numbers, answers, customer cards, ready texts and app links, automatic WhatsApp, Instagram and Messenger, erasing a customer, three languages, signed events to the host platform, an audit trail,
 and screens for phone and desktop (internal, external, stores, chat bubble).
 
-Not built yet: automatic Instagram and Messenger, sending pictures on WhatsApp, files other than pictures, live delivery (screens ask every few seconds), message search, reports, data export and deletion, English and Kurdish screens.
+Not built yet: sending pictures on WhatsApp, Instagram and Messenger, files other than pictures, voice messages, live delivery (screens ask every few seconds), search inside messages, data export.
+
+Not tried yet: a real phone, a real account on any of the three apps, real mail, heavy use. The Kurdish was written without a native speaker and needs one to read it before customers see it.
 
 ## Layout
 
 - `db/` schema, access rules, demo data
 - `src/` the service. `src/app.js` is the HTTP surface, `src/modules/` one file per area, `src/worker.js` background work
+- `src/lang/` and `public/lang/` the words in each language. `src/mail/` who sends mail, `src/providers/` who sends on the apps
 - `public/` the screens and the chat bubble; `public/theme/` their look, replaceable with `THEME_DIR` (docs/THEME.md)
 - `tests/` run against a real Postgres
 - `docs/history/` review notes and checklists from the first version, kept as they were. `docs/spec/` designs that are not built yet

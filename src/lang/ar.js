@@ -15,4 +15,8 @@ export default {
   // mail about a message that was not read
   mail_subject: 'رسالة جديدة من {from}', mail_customer: 'أهلاً بك. وصلتك رسالة من {from} ولم تفتحها بعد.', mail_staff: 'رسالة من {from} تنتظر في {store} منذ نصف ساعة.', mail_open: 'افتحها من هنا:',
   mail_why_customer: 'لا نكتب نص الرسالة في البريد حفاظاً على خصوصيتك.', mail_why_staff: 'لا نكتب نص الرسالة في البريد. تستطيع إيقاف هذا البريد من إعدادات الرسائل.',
+  weak_rating: 'تقييم ضعيف: {score} من 5', new_customer: 'زبون جديد',
+  // phone notifications: never what was written, only who and where
+  push_hello: 'الإشعارات تعمل هنا', push_hello_body: 'ستصلك إشارة عند كل رسالة جديدة.', push_message: 'رسالة من {who}', push_assigned: 'أُسندت إليك محادثة {who}', push_escalated: '{store} صعّد محادثة',
+  push_ticket: 'شكوى جديدة رقم {number}', push_ticket_yours: 'أُسندت إليك الشكوى {number}', push_ticket_late: 'الشكوى {number} تجاوزت موعدها', push_report: 'بلاغ جديد ينتظر مراجعتك', push_announcement: 'إعلان من المنصة', push_order: 'طلب {order}', push_external: 'الخارجية · {store}',
 };

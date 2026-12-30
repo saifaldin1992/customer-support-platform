@@ -21,7 +21,7 @@ export function pretend(app, env) {
       if (text.includes('#lost')) throw new Error('connection lost');
       return { id };
     },
-    ...(app === 'whatsapp' && { language: 'ar', submitTemplate: async () => ({ status: 'approved', category: 'utility' }) }),
+    ...(app === 'whatsapp' && { languages: { ar: 'ar', en: 'en' }, submitTemplate: async () => ({ status: 'approved', category: 'utility' }) }),
     challenge: () => null, authentic: (raw, headers) => sameSecret(headers['x-integration-key'] || '', env.INTEGRATION_KEY || crypto.randomUUID()),
     parse: (list) => (Array.isArray(list) ? list : []).map((m) => ({ type: 'message', accountRef: String(m.accountRef), id: String(m.id || crypto.randomUUID()), at: new Date(), address: m.address || null, userRef: m.userRef || null, name: m.name || null, ref: m.ref || null, kind: 'text', text: String(m.text || '') })),
     media: async () => ({ error: { kind: 'no', code: 'NO_MEDIA' } }),

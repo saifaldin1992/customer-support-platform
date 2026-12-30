@@ -1,4 +1,6 @@
 // Small pieces both sections share. What they look like comes from styles.css and the theme folder.
+import { L, lang, counted, follow, LANGUAGES } from './lang.js';
+export { L, lang, counted, clock, dayName, moment, follow, LANGUAGES } from './lang.js';
 export const $ = (id) => document.getElementById(id);
 // Text from people always goes in as text, never as HTML.
 export function el(tag, props = {}, ...children) { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter((c) => c !== null && c !== undefined && c !== false)); return e; }
@@ -10,13 +12,6 @@ export const button = (label, onclick, className = '', ...before) => el('button'
 export const switchBox = (checked, label) => el('input', { type: 'checkbox', className: 'switch', checked, ariaLabel: label || '' });
 export const notice = (kind, text, ...more) => el('div', { className: `notice ${kind}` }, icon(kind === 'good' ? 'check' : kind === 'info' ? 'info' : 'alert'), el('div', {}, text, ...more));
 
-const WHERE = 'ar-IQ-u-nu-latn';
-export const clock = (d) => new Intl.DateTimeFormat(WHERE, { hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(new Date(d)).map((p) => (p.type === 'dayPeriod' ? { ص: 'صباحاً', م: 'مساءً' }[p.value] || p.value : p.value)).join('');
-export function dayName(d) {
-  const at = new Date(d); const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? 'اليوم' : days === 1 ? 'أمس' : days === -1 ? 'غداً' : at.toLocaleDateString(WHERE, { day: 'numeric', month: 'long', ...(at.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
-}
-export const moment = (d) => `${dayName(d)} ${clock(d)}`;
 
 // Over an open window too: a window sits above everything outside it.
 export function say(text) {
@@ -25,7 +20,7 @@ export function say(text) {
 }
 export function sure(question, yes, danger = false) {
   return new Promise((done) => {
-    const d = el('dialog', { className: 'ask' }, el('div', { className: 'page' }, el('p', { textContent: question }), button(yes, () => d.close('yes'), danger ? 'danger' : ''), button('رجوع', () => d.close(''), 'quiet')));
+    const d = el('dialog', { className: 'ask' }, el('div', { className: 'page' }, el('p', { textContent: question }), button(yes, () => d.close('yes'), danger ? 'danger' : ''), button(L`رجوع`, () => d.close(''), 'quiet')));
     d.onclose = () => { d.remove(); done(d.returnValue === 'yes'); }; document.body.append(d); d.showModal();
   });
 }
@@ -40,27 +35,29 @@ export function rail(me, here) {
   const outside = me.sections.externalManual || me.sections.externalAuto; const home = me.sections.internal ? './' : './external';
   const go = (id, name, label, href) => { const a = el('a', { href }, icon(name), label); if (id === here) a.setAttribute('aria-current', 'page'); return a; };
   $('rail').replaceChildren(el('img', { className: 'logo', src: './theme/logo.svg', alt: '' }),
-    ...[me.sections.internal && go('internal', 'chat', 'الداخلية', './'), outside && !me.suspended && go('external', 'outside', 'الخارجية', './external'),
-      ...(me.suspended ? [] : [go('ratings', 'star', 'التقييمات', './ratings'), go('complaints', 'complaint', 'الشكاوى', './complaints'), go('numbers', 'numbers', 'الأرقام', './numbers'), reviews(me) && go('reports', 'report', 'البلاغات', './reports'), go('announcements', 'announce', 'الإعلانات', './announcements')]),
-      ['internal', 'external'].includes(here) ? button('الإعدادات', null, 'openSettings', icon('settings')) : go('settings', 'settings', 'الإعدادات', `${home}#settings=1`)].filter(Boolean),
+    ...[me.sections.internal && go('internal', 'chat', L`الداخلية`, './'), outside && !me.suspended && go('external', 'outside', L`الخارجية`, './external'),
+      ...(me.suspended ? [] : [go('ratings', 'star', L`التقييمات`, './ratings'), go('complaints', 'complaint', L`الشكاوى`, './complaints'), go('numbers', 'numbers', L`الأرقام`, './numbers'), reviews(me) && go('reports', 'report', L`البلاغات`, './reports'), go('announcements', 'announce', L`الإعلانات`, './announcements')]),
+      ['internal', 'external'].includes(here) ? button(L`الإعدادات`, null, 'openSettings', icon('settings')) : go('settings', 'settings', L`الإعدادات`, `${home}#settings=1`)].filter(Boolean),
     el('div', { className: 'who' }, el('span', { className: 'letter', textContent: initial(me.tenantName) }), el('b', { textContent: me.tenantName })));
   for (const a of document.querySelectorAll('.toService')) a.classList.toggle('hidden', me.suspended);
 }
+// Each person reads the screens in the language they choose. The names stay in their own language, so anyone can find theirs.
+export function languageCard(save) {
+  return el('section', { className: 'card' }, el('h2', { textContent: L`لغة الشاشات` }), el('div', { className: 'chips' }, ...Object.entries(LANGUAGES).map(([id, name]) => { const b = button(name, async () => { try { await save(id); follow(id); } catch { say(L`تعذر إكمال الخطوة. حاول مرة ثانية.`); } }, 'chip'); b.lang = id; b.setAttribute('aria-pressed', id === lang); return b; })));
+}
 // Five stars, some of them full.
-export function stars(score) { const s = el('span', { className: 'stars', role: 'img', ariaLabel: `${score} من 5` }); for (let i = 1; i <= 5; i++) { const x = icon('starfull'); if (i > Math.round(score)) x.classList.add('off'); s.append(x); } return s; }
-export const SCORES = ['', 'سيئة', 'ضعيفة', 'مقبولة', 'جيدة', 'ممتازة'];
+export function stars(score) { const s = el('span', { className: 'stars', role: 'img', ariaLabel: L`${score} من 5` }); for (let i = 1; i <= 5; i++) { const x = icon('starfull'); if (i > Math.round(score)) x.classList.add('off'); s.append(x); } return s; }
+export const SCORES = ['', L`سيئة`, L`ضعيفة`, L`مقبولة`, L`جيدة`, L`ممتازة`];
 // The question itself: five stars to press, then a word if they wish. The same on the rating page and in the inbox.
-export function askStars(send, label = 'أرسل التقييم') {
-  let score = 0; const said = el('p', { className: 'hint' }); said.setAttribute('role', 'status'); const comment = el('textarea', { maxLength: 500, rows: 3, placeholder: 'تريد أن تضيف شيئاً؟ (اختياري)', ariaLabel: 'تعليقك' });
+export function askStars(send, label = L`أرسل التقييم`) {
+  let score = 0; const said = el('p', { className: 'hint' }); said.setAttribute('role', 'status'); const comment = el('textarea', { maxLength: 500, rows: 3, placeholder: L`تريد أن تضيف شيئاً؟ (اختياري)`, ariaLabel: L`تعليقك` });
   const row = el('div', { className: 'stars press' }); const more = el('div', { className: 'go hidden' }, comment, button(label, async (e) => { const b = e.currentTarget; b.disabled = true; try { await send({ score, comment: comment.value }); } finally { b.disabled = false; } }));
-  for (let i = 1; i <= 5; i++) { const b = button('', () => { score = i; [...row.children].forEach((x, n) => { x.classList.toggle('off', n >= i); x.setAttribute('aria-pressed', n + 1 === i); }); said.textContent = SCORES[i]; more.classList.remove('hidden'); }, 'star off', icon('starfull')); b.ariaLabel = `${i} من 5، ${SCORES[i]}`; row.append(b); }
+  for (let i = 1; i <= 5; i++) { const b = button('', () => { score = i; [...row.children].forEach((x, n) => { x.classList.toggle('off', n >= i); x.setAttribute('aria-pressed', n + 1 === i); }); said.textContent = SCORES[i]; more.classList.remove('hidden'); }, 'star off', icon('starfull')); b.ariaLabel = L`${i} من 5، ${SCORES[i]}`; row.append(b); }
   return [row, said, more];
 }
-// «3 دقائق», «11 دقيقة»: Arabic counts have four forms.
-export const counted = (n, [one, two, few, many]) => (n === 1 ? one : n === 2 ? two : `${n} ${n % 100 >= 3 && n % 100 <= 10 ? few : many}`);
 const MIN = ['دقيقة', 'دقيقتان', 'دقائق', 'دقيقة']; const HOUR = ['ساعة', 'ساعتان', 'ساعات', 'ساعة']; const DAY = ['يوم', 'يومان', 'أيام', 'يوماً'];
 export function lasted(m) {
-  if (m === null || m === undefined) return 'لا يوجد بعد'; if (m < 1) return 'أقل من دقيقة'; const two = (a, A, b, B) => counted(a, A) + (b ? ` و${counted(b, B)}` : '');
+  if (m === null || m === undefined) return L`لا يوجد بعد`; if (m < 1) return L`أقل من دقيقة`; const two = (a, A, b, B) => counted(a, A) + (b ? L` و${counted(b, B)}` : '');
   return m < 60 ? counted(m, MIN) : m < 1440 ? two(Math.floor(m / 60), HOUR, m % 60, MIN) : two(Math.floor(m / 1440), DAY, Math.floor((m % 1440) / 60), HOUR);
 }
 // A store's own colour in place of the main one, dark enough to read white on or light enough for dark text.

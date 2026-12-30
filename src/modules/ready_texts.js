@@ -1,36 +1,35 @@
 // Ready texts: written once, filled with an order's facts, and still editable before the message is opened.
 import { withIdentity, audit } from '../db.js';
+import { languageOr } from '../lang/index.js';
+import ar from '../lang/ready_ar.js';
+import en from '../lang/ready_en.js';
+import ckb from '../lang/ready_ckb.js';
 import { fail } from '../errors.js';
 
 // The only blanks a text may have, by the name people type and the fact that fills it.
-export const VARIABLES = { 'اسم_الزبون': 'customer_name', 'رقم_الطلب': 'order_number', 'اسم_المتجر': 'store_name', 'المبلغ': 'total', 'اسم_المندوب': 'courier_name', 'موعد_التوصيل': 'delivery_date', 'رابط_التتبع': 'tracking_link', 'رابط_التقييم': 'rating_link' };
-export const FACTS = [...Object.values(VARIABLES).filter((f) => !['customer_name', 'store_name', 'rating_link'].includes(f)), 'status']; // the status is for the assistant, which shows a customer their own orders
+const NAMES = {
+  ar: { 'اسم_الزبون': 'customer_name', 'رقم_الطلب': 'order_number', 'اسم_المتجر': 'store_name', 'المبلغ': 'total', 'اسم_المندوب': 'courier_name', 'موعد_التوصيل': 'delivery_date', 'رابط_التتبع': 'tracking_link', 'رابط_التقييم': 'rating_link' },
+  en: { customer_name: 'customer_name', order_number: 'order_number', store_name: 'store_name', total: 'total', courier_name: 'courier_name', delivery_date: 'delivery_date', tracking_link: 'tracking_link', rating_link: 'rating_link' },
+  ckb: { 'ناوی_کڕیار': 'customer_name', 'ژمارەی_داواکاری': 'order_number', 'ناوی_فرۆشگا': 'store_name', 'کۆی_گشتی': 'total', 'ناوی_گەیەنەر': 'courier_name', 'کاتی_گەیاندن': 'delivery_date', 'بەستەری_شوێنپێ': 'tracking_link', 'بەستەری_هەڵسەنگاندن': 'rating_link' },
+};
+export const VARIABLES = Object.assign({}, ...Object.values(NAMES)); // a text keeps working after a store changes its language
+export const FACTS = [...Object.values(NAMES.ar).filter((f) => !['customer_name', 'store_name', 'rating_link'].includes(f)), 'status']; // the status is for the assistant, which shows a customer their own orders
 
-const BUILT_IN = { external: [
-  { key: 'order_received', title: 'استلام الطلب', body: 'أهلاً {{اسم_الزبون}}، وصلنا طلبك رقم {{رقم_الطلب}} في {{اسم_المتجر}} ومجموعه {{المبلغ}}.\nاكتب لنا كلمة نعم لنبدأ تجهيزه.' },
-  { key: 'on_the_way', title: 'الطلب في الطريق', body: 'أهلاً {{اسم_الزبون}}، طلبك رقم {{رقم_الطلب}} من {{اسم_المتجر}} خرج للتوصيل.\nجهّز من فضلك {{المبلغ}} عند الاستلام.' },
-  { key: 'no_answer', title: 'لم يرد على الاتصال', body: 'أهلاً {{اسم_الزبون}}، حاولنا الاتصال بك بخصوص طلبك رقم {{رقم_الطلب}} من {{اسم_المتجر}}.\nأي وقت يناسبك؟' },
-  { key: 'ask_rating', title: 'طلب التقييم', body: 'أهلاً {{اسم_الزبون}}، وصلك طلبك رقم {{رقم_الطلب}} من {{اسم_المتجر}}. كيف كان؟\nقيّمنا من هنا: {{رابط_التقييم}}\nيأخذ منك لحظة واحدة.' },
-  { key: 'delivered', title: 'شكر بعد التسليم', body: 'شكراً {{اسم_الزبون}} لثقتك بـ{{اسم_المتجر}}. إن احتجت أي شيء بخصوص طلبك فاكتب لنا هنا.' },
-], internal: [
-  { key: 'welcome', title: 'ترحيب', body: 'أهلاً {{اسم_الزبون}}، معك {{اسم_المتجر}}. كيف أساعدك؟' },
-  { key: 'checking', title: 'أتحقق من الطلب', body: 'وصلتني رسالتك عن طلبك رقم {{رقم_الطلب}}. أتحقق منه وأرد عليك هنا.' },
-  { key: 'send_picture', title: 'طلب صورة', body: 'أرسل لي صورة واضحة من فضلك لأساعدك أسرع.' },
-  { key: 'anything_else', title: 'قبل الإغلاق', body: 'هل تحتاج شيئاً آخر؟ إن لم يبقَ شيء أغلق المحادثة، وتستطيع الكتابة هنا متى شئت.' },
-] };
-const RATING = 'رابط_التقييم'; // made for one customer when it is sent; in the chat a button makes it
-export const asksRating = (body) => body.includes(RATING);
+const BUILT_IN = { ar, en, ckb };
+const isRating = (name) => VARIABLES[name] === 'rating_link'; // made for one customer when it is sent; in the chat a button makes it
+export const asksRating = (body) => [...body.matchAll(BLANK)].some(([, name]) => isRating(name));
 const BLANK = /\{\{\s*([^{}]*?)\s*\}\}/g;
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
 
+const storeLanguage = async (client, tenantId) => languageOr((await client.query(tenantId ? 'SELECT language FROM support.tenants WHERE id = $1' : "SELECT support.setting('language') AS language", tenantId ? [tenantId] : [])).rows[0]?.language);
 export async function readAll(client, place = 'external', tenantId = null) { // the service itself sees every store, so it names one
-  const builtIn = BUILT_IN[place];
+  const builtIn = BUILT_IN[await storeLanguage(client, tenantId)][place];
   const own = (await client.query('SELECT id, key, title, body FROM support.ready_texts WHERE place = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid) ORDER BY title', [place, tenantId])).rows;
   const replaced = new Set(own.map((r) => r.key).filter(Boolean));
   return [...builtIn.map((b) => own.find((o) => o.key === b.key) ? { ...own.find((o) => o.key === b.key), builtIn: true, changed: true } : { id: b.key, ...b, builtIn: true, changed: false }),
     ...own.filter((o) => !o.key || !replaced.has(o.key) || !builtIn.some((b) => b.key === o.key)).map((o) => ({ ...o, builtIn: false, changed: true }))];
 }
-export const listReadyTexts = (pool, ctx, place) => withIdentity(pool, ctx, async (client) => ({ variables: Object.keys(VARIABLES).filter((v) => place === 'external' || v !== RATING), readyTexts: await readAll(client, place) }));
+export const listReadyTexts = (pool, ctx, place) => withIdentity(pool, ctx, async (client) => ({ variables: Object.keys(NAMES[ctx.storeLanguage]).filter((v) => place === 'external' || !isRating(v)), readyTexts: (await readAll(client, place)).map((r) => ({ ...r, asksRating: asksRating(r.body) })) }));
 
 // The store's replies, already filled for one conversation. Still only a draft: a person reads it and presses send.
 export const repliesFor = (pool, ctx, conversationId) => withIdentity(pool, ctx, async (client) => {
@@ -46,8 +45,8 @@ export async function saveReadyText(pool, ctx, place, id, input) {
   manages(ctx);
   const [title, body] = [input.title, input.body].map((v) => (typeof v === 'string' ? v.trim() : ''));
   if (!title || title.length > 100 || !body || body.length > 1000) fail(400, 'INVALID_READY_TEXT');
-  for (const [, name] of body.matchAll(BLANK)) if (!Object.hasOwn(VARIABLES, name) || (place === 'internal' && name === RATING)) fail(400, 'UNKNOWN_VARIABLE');
-  const builtIn = BUILT_IN[place].find((b) => b.key === id);
+  for (const [, name] of body.matchAll(BLANK)) if (!Object.hasOwn(VARIABLES, name) || (place === 'internal' && isRating(name))) fail(400, 'UNKNOWN_VARIABLE');
+  const builtIn = BUILT_IN.ar[place].find((b) => b.key === id);
   return withIdentity(pool, ctx, async (client) => {
     const row = (await (builtIn
       ? client.query(`INSERT INTO support.ready_texts (tenant_id, key, title, body, place) VALUES ($1,$2,$3,$4,$5)

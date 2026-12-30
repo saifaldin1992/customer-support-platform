@@ -16,7 +16,7 @@ export function whatsappCloud(env, fetchFn = fetch) {
     return said ? { kind: 'text', text: said } : { kind: 'other', text: '', original: m.type };
   };
   return {
-    id: 'whatsapp_cloud', app: 'whatsapp', replyHours: 24, language: 'ar',
+    id: 'whatsapp_cloud', app: 'whatsapp', replyHours: 24, languages: { ar: 'ar', en: 'en' },
     problems: ['WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'].filter((n) => !env[n]),
 
     async send({ token, accountRef }, m) {

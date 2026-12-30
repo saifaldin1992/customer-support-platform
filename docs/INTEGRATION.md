@@ -16,6 +16,11 @@ All with the header `x-integration-key`. Calls can be repeated safely. Roles: `o
 One person can be a member of several stores. Suspending a store (`"status":"suspended"`) closes its customer chats
 and team rooms and keeps its line to the platform open. A removed member loses access on the next request.
 
+Optional, on a store: `"language":"ar"` (or `en`, `ckb`) is what its customers are answered in; `"segments":["Baghdad"]` are the groups an announcement can be sent to;
+`"assistant":{"on":true,"deliveryText":"..."}` starts it with the assistant, and the store may change that itself later.
+Optional, on a person: `"language"`, and `"email"` when the service is the one that sends mail.
+Whatever you leave out stays as it is, so leave out `language` and `assistant` after the first time and people keep what they chose under ⚙.
+
 ## 2. Open the inbox for a signed-in person
 
 ```http
@@ -34,6 +39,9 @@ POST /api/integration/customer-sessions
 The answer holds a token for that one conversation. Asking again for the same customer and context returns the same conversation while it is open.
 Decide who the customer is on your server, from their account or their private order link, before asking.
 
+Optional: `"language"` for this customer, `"customerEmail"` when the service sends mail, and `"pageUrl"`, your own page where the chat opens, for the link in a mail.
+The answer gives back the `language` in use: pass it to the bubble as `SupportChat.open({ token, language })`.
+
 ```html
 <script src="https://SERVICE/widget.js"></script>
 <script>SupportChat.open({ token: TOKEN, getToken: () => fetch('/my-chat-token').then((r) => r.text()) })</script>
@@ -42,9 +50,25 @@ Decide who the customer is on your server, from their account or their private o
 The bubble shows pictures from memory. If your pages set a Content-Security-Policy, allow `blob:` in `img-src`, and the service's address in `script-src`, `connect-src`, `font-src` and `style-src` (which also needs `'unsafe-inline'`). To give the bubble a store's name, colour and logo, see [THEME.md](THEME.md).
 A chat that was closed less than a day ago is returned again, so the customer can rate it or go on in it.
 
+### The assistant
+
+It answers from what you send. Give each order's facts with the customer's card (section 5), with `"status":"On the way"` among them, written as the customer should read it, and send them again when they change.
+It shows a customer the orders of the same `customerRef` at that store and no other. A wish to cancel reaches the store as a note and as the event `conversation.handed_over` with `"want":"cancel"`: nothing is cancelled by the service.
+
+### When a customer deletes their account
+
+```http
+DELETE /api/integration/customers/customer-9                      every store
+DELETE /api/integration/tenants/store-42/customers/customer-9    one store
+->  {"forgotten":true,"conversations":2,"cards":1}
+```
+
+It cannot be undone. Scores and complaint numbers stay, without a name or a word of theirs, so the store's numbers do not change. Copies in your database's backups go when your backups do.
+
 ## 4. Hear about new messages
 
-Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `rating.received`, `complaint.opened`, `complaint.late`, `complaint.resolved`, `complaint.reopened`, `message.created`.
+Set `WEBHOOK_URL` and `WEBHOOK_SECRET`. Events: `external.opened` and the other `external.*` below, `conversation.created`, `conversation.updated`, `conversation.late`, `rating.received`, `complaint.opened`, `complaint.late`, `complaint.resolved`, `complaint.reopened`, `message.created`,
+`conversation.handed_over` (the assistant passed a customer to a person), `customer.blocked`, `message.reported`, `report.decided`, `announcement.sent`, and `mail.due`.
 
 ```json
 {"id":"...","type":"message.created","tenantRef":"store-42","assignedToRef":"user-7","participantRefs":[],
@@ -63,6 +87,16 @@ For staff there are two ways, and you can use both:
 - **From your platform**, with the events above, if your own app already sends notifications.
 
 Customers are notified by your platform: on `message.created` with `senderSide` other than `customer` and `visibility` `public`.
+
+### Mail about an unread message
+
+After half an hour unread, once per message and at most once an hour for each conversation. Set `MAIL_SENDER`:
+
+- `host`: your platform sends it. You hear `mail.due` with `{"to":{"side":"customer","ref":"customer-9"},"subject":"...","text":"...","url":"..."}`, written in that person's language and without the message itself. `side` is `customer` or `staff`.
+- `pretend`: nothing leaves; for trying it. Refused in production.
+- empty: no mail.
+
+Staff can switch their own mail off under ⚙.
 
 ### Ratings
 
@@ -123,6 +157,9 @@ A customer must have agreed to be written to. Tell the service when they did, wi
 An agreement older than the customer's "stop" changes nothing.
 
 Events you may hear: `external.received`, `external.failed`, `external.stop_asked`, and `external.stopped` when the app refuses the store's account.
+
+A ready text is sent to WhatsApp for approval in the language it is written in. WhatsApp's list has Arabic and English and no Kurdish (as of October 2026), so a Kurdish text can answer a customer inside the 24 hours but cannot be sent for approval.
+
 ### Automatic Instagram and Messenger
 
 Same idea, with these differences. Set `META_APP_SECRET` and `META_VERIFY_TOKEN` (one Meta app can serve all three). The webhook addresses are `https://SERVICE/api/hooks/instagram_page`
@@ -182,4 +219,9 @@ If the service connects with a different login, grant it that role: `GRANT suppo
 | `POST /api/external/contacts/:id/messages` | `{"accountId","text"}` or `{"accountId","readyTextId","contextRef"}`, with an `idempotency-key` header |
 | `GET` and `PUT /api/external/automatic` | state, daily limit, what goes out by itself |
 | `/api/ratings`, `/api/rating-links`, `/api/tickets`, `/api/numbers` | ratings, a new link, complaints, the numbers |
-| `/api/knowledge`, `/api/admin/tenants` | articles, stores (platform owner) |
+| `GET` and `PUT /api/assistant`, `/api/knowledge` | the assistant, and the answers it knows |
+| `POST /api/conversations/:id/block`, `GET /api/blocked`, `POST /api/blocked/remove` | blocking a customer |
+| `POST /api/messages/:id/report`, `/api/reports` | reporting a message, and the platform's review |
+| `/api/announcements` | announcements, and who read them |
+| `PATCH /api/me` | `{"language":"en","mail":false}` |
+| `/api/admin/tenants` | stores (platform owner) |

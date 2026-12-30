@@ -14,7 +14,7 @@
 //                  message · echo (the store answered from the app itself) · status · seen · deleted · opened (came back through a link) · template
 //   media          (channel, ref) -> bytes of a picture the customer sent
 // Only where the app has it:
-//   submitTemplate (channel, template) -> { status, category, reason }, and language, its code for templates.
+//   submitTemplate (channel, template) -> { status, category, reason }, and languages, the app's codes for the ones it approves texts in.
 //                  Without it the store can only answer inside replyHours.
 //   profile        (channel, userRef) -> { name, address } of someone whose messages come without a name
 import { whatsappCloud } from './whatsapp_cloud.js';

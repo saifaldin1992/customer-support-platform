@@ -102,7 +102,7 @@ export async function customerSession(pool, input, config) {
       await emit(c, tenant.id, 'conversation.created', { conversationId, kind: 'customer', topic: null });
       await audit(c, actor, tenant.id, 'conversation.create', 'conversation', conversationId, null, { kind: 'customer' });
     }
-    return { token: signCustomerToken({ tenantId: tenant.id, conversationId }, config.widgetSecret, config.customerTokenTtlSec), conversationId, expiresInSec: config.customerTokenTtlSec };
+    return { token: signCustomerToken({ tenantId: tenant.id, conversationId }, config.widgetSecret, config.customerTokenTtlSec), conversationId, language: speaks || (await c.query('SELECT coalesce(c.language, t.language) AS l FROM support.conversations c JOIN support.tenants t ON t.id = c.tenant_id WHERE c.id = $1', [conversationId])).rows[0].l, expiresInSec: config.customerTokenTtlSec };
   });
 }
 

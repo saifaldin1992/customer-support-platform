@@ -197,7 +197,7 @@ test('the right phones ring, and never with the text', async () => {
   for (const who of ['boss', 'helper', 'a-owner', 'a-admin', 'a-agent', 'a-agent2', 'a-viewer', 'b-owner']) await register(who);
   const c = await s.chat('a', 'ring', '1042');
   await write(c, 'كلام سري'); assert.deepEqual(await ring(), ['a-admin', 'a-agent', 'a-agent2', 'a-owner']);
-  assert.deepEqual(rang[0].says, { title: 'رسالة من Customer', body: 'طلب 1042 · Store a', tag: c.conversationId, conversation: c.conversationId });
+  assert.deepEqual(rang[0].says, { title: 'رسالة من Customer', body: 'طلب 1042 · Store a', language: 'ar', tag: c.conversationId, conversation: c.conversationId });
   await patch(w.t['a-owner'], c.conversationId, { assignedTo: w.id['a-agent'] }); assert.deepEqual(await ring(), ['a-agent']); assert.match(rang[0].says.title, /أُسندت إليك/);
   await write(c, 'x'); assert.deepEqual(await ring(), ['a-agent'], 'only whoever is responsible');
   await write(c, 'y'); await s.call('POST', `/api/conversations/${c.conversationId}/read`, { token: w.t['a-agent'], body: { seq: 9 } }); assert.deepEqual(await ring(), [], 'already read');

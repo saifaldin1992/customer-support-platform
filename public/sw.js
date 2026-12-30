@@ -3,7 +3,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let n = {}; try { n = e.data.json(); } catch { /* shown as a plain notice below */ }
-  e.waitUntil(self.registration.showNotification(n.title || 'رسالة جديدة', { body: n.body || '', tag: n.tag || 'message', renotify: true, dir: 'rtl', lang: 'ar', icon: './theme/icon-192.png', data: { conversation: n.conversation || null, contact: n.contact || null, ticket: n.ticket || null, page: ['reports', 'announcements'].includes(n.page) ? n.page : null } }));
+  e.waitUntil(self.registration.showNotification(n.title || 'رسالة جديدة', { body: n.body || '', tag: n.tag || 'message', renotify: true, dir: n.language === 'en' ? 'ltr' : 'rtl', lang: n.language || 'ar', icon: './theme/icon-192.png', data: { conversation: n.conversation || null, contact: n.contact || null, ticket: n.ticket || null, page: ['reports', 'announcements'].includes(n.page) ? n.page : null } }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

@@ -6,6 +6,7 @@
 //   neither         once the customer asks us to stop, until they write again or agree again
 // A message that may not go is kept as "held" with the reason, so a person can still send it by hand.
 import { withIdentity, asSystem, continueAsSystem, audit, emit } from '../db.js';
+import { phrase, dictionaries } from '../lang/index.js';
 import { fail } from '../errors.js';
 import { seal, unseal } from '../seal.js';
 import { mergeCards } from './external.js';
@@ -18,9 +19,12 @@ import { queuePush } from './notifications.js';
 const MAX_ATTEMPTS = 6;
 const RATING_AFTER_HOURS = 3; // long enough to open the parcel
 const STALE_HOURS = 12; // "your order is on the way" is wrong the next day
-const STOP = new Set(['توقف', 'توقفوا', 'ايقاف', 'اوقف الرسائل', 'اوقفوا الرسائل', 'stop', 'unsubscribe']);
+const STOP = new Set(['توقف', 'توقفوا', 'ايقاف', 'اوقف الرسائل', 'اوقفوا الرسائل', 'بوەستە', 'بوەستێنە', 'ڕاگرە', 'stop', 'unsubscribe']);
 const bare = (s) => s.trim().toLowerCase().replace(/[إأآ]/g, 'ا').replace(/[\u064b-\u0652.!،]/g, '').trim();
-const NAMELESS = 'زبون جديد'; // until the app tells us
+const NAMELESS = Object.values(dictionaries).map((d) => d.new_customer); // a customer's name until the app tells us
+const nameless = async (client, tenantId) => phrase((await client.query('SELECT language FROM support.tenants WHERE id = $1', [tenantId])).rows[0]?.language, 'new_customer');
+// The app approves a text in one language and has no Kurdish (Meta's list, October 2026). The letters say which language a text is in.
+const languageOfText = (body) => { const text = body.replace(/\{\{.*?\}\}/g, ''); return /[\u06CE\u06D5\u06C6\u0695\u06B5]/.test(text) ? 'ckb' : /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en'; };
 const RANK = { queued: 0, sending: 0, unknown: 0, accepted: 1, sent: 2, delivered: 3, read: 4 };
 const EXAMPLES = { customer_name: 'سارة', order_number: '1042', store_name: 'متجر الورد', total: '25,000', courier_name: 'علي', delivery_date: 'غداً', tracking_link: 'https://example.com/t/1042', rating_link: 'https://example.com/rate#abcdefghijkmnpqrstuvwxyz' };
 const manages = (ctx) => { if (!['owner', 'admin'].includes(ctx.role)) fail(403, 'FORBIDDEN'); };
@@ -164,13 +168,14 @@ export function createAutomatic(pool, config) {
         const id = ready.key || ready.id; const body = templateBody(ready.body);
         // The app refuses a text that begins or ends with a blank, so say it here at once.
         const edge = body.replace(/^[\s.,،!؟?:]+|[\s.,،!؟?:]+$/g, ''); if (/^\{\{|\}\}$/.test(edge)) fail(400, 'BLANK_AT_EDGE');
+        const language = provider.languages[languageOfText(body)] || fail(409, 'LANGUAGE_NOT_APPROVED');
         const last = await latest(client, ctx.tenantId, app, id);
         if (last?.body === body && ['pending', 'approved'].includes(last.status)) fail(409, 'ALREADY_SUBMITTED');
         const version = (last?.version || 0) + 1;
         const name = `${ready.key || `text_${ready.id.slice(0, 8)}`}_${ctx.tenantId.slice(0, 4)}_${version}`.toLowerCase();
-        const row = (await client.query('INSERT INTO support.templates (tenant_id, app, ready_text, version, name, language, body) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [ctx.tenantId, app, id, version, name, provider.language, body])).rows[0];
+        const row = (await client.query('INSERT INTO support.templates (tenant_id, app, ready_text, version, name, language, body) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [ctx.tenantId, app, id, version, name, language, body])).rows[0];
         await audit(client, ctx, ctx.tenantId, 'template.submit', 'template', row.id, null, { name });
-        return { id: row.id, name, language: provider.language, body, examples: valuesFor(body, EXAMPLES) };
+        return { id: row.id, name, language, body, examples: valuesFor(body, EXAMPLES) };
       });
       let r; try { r = await provider.submitTemplate(open(channel), t); } catch { r = { error: { code: 'NO_ANSWER' } }; }
       await asSystem(pool, (client) => client.query("UPDATE support.templates SET status = $3, reason = $4, category = $5, updated_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'pending'",
@@ -296,7 +301,7 @@ export function createAutomatic(pool, config) {
     const invited = /^[a-z2-9]{24}$/.test(e.ref || '') && (await client.query("UPDATE support.contact_links SET used_at = now() WHERE code = $1 AND tenant_id = $2 AND app = $3 AND used_at IS NULL AND expires_at > now() RETURNING contact_id", [e.ref, tenantId, app])).rows[0]?.contact_id;
     let a = byAddress || byUser;
     if (!a) {
-      const contactId = invited || (await client.query('INSERT INTO support.contacts (tenant_id, name) VALUES ($1,$2) RETURNING id', [tenantId, (e.name || '').trim().slice(0, 200) || NAMELESS])).rows[0].id;
+      const contactId = invited || (await client.query('INSERT INTO support.contacts (tenant_id, name) VALUES ($1,$2) RETURNING id', [tenantId, (e.name || '').trim().slice(0, 200) || await nameless(client, tenantId)])).rows[0].id;
       a = (await client.query('INSERT INTO support.contact_accounts (tenant_id, contact_id, app, address, user_ref, look_up_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, contact_id, user_ref', [tenantId, contactId, app, address, e.userRef, provider.profile && !e.name ? new Date() : null])).rows[0];
     } else if (byAddress && e.userRef && !byAddress.user_ref && !byUser) await client.query('UPDATE support.contact_accounts SET user_ref = $3 WHERE tenant_id = $1 AND id = $2', [tenantId, a.id, e.userRef]);
     else if (!byAddress && address) await client.query('UPDATE support.contact_accounts SET address = $3 WHERE tenant_id = $1 AND id = $2 AND address IS NULL', [tenantId, a.id, address]);
@@ -412,7 +417,7 @@ export function createAutomatic(pool, config) {
       if (r.error?.kind === 'later') continue; // tried again in ten minutes, for a day
       await asSystem(pool, async (client) => {
         const mine = (await client.query('UPDATE support.contact_accounts SET look_up_at = NULL WHERE tenant_id = $1 AND id = $2 RETURNING contact_id', [a.tenant_id, a.id])).rows[0]; if (!mine || r.error) return;
-        if (r.name) await client.query('UPDATE support.contacts SET name = $3 WHERE tenant_id = $1 AND id = $2 AND name = $4', [a.tenant_id, mine.contact_id, r.name.trim().slice(0, 200) || NAMELESS, NAMELESS]);
+        if (r.name) await client.query('UPDATE support.contacts SET name = $3 WHERE tenant_id = $1 AND id = $2 AND name = ANY($4::text[])', [a.tenant_id, mine.contact_id, r.name.trim().slice(0, 200) || NAMELESS[0], NAMELESS]);
         const address = r.address && labels.get(a.app)?.address.clean(r.address, config); if (!address) return;
         const holder = (await client.query('SELECT id, contact_id, user_ref, consent, consent_at, consent_from FROM support.contact_accounts WHERE tenant_id = $1 AND app = $2 AND address = $3 AND id <> $4 FOR UPDATE', [a.tenant_id, a.app, address, a.id])).rows[0];
         if (holder) { // staff had typed this very account on a card: it is the same customer

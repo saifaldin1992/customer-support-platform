@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { withIdentity, asSystem, audit, emit } from '../db.js';
 import { openComplaint } from './tickets.js';
 import { sendMessage } from './messages.js';
+import { phrase } from '../lang/index.js';
 import { fail } from '../errors.js';
 
 export const WEAK = 2; // this score and below opens a complaint
@@ -103,11 +104,11 @@ export const linkFromPlatform = (pool, config, tenantRef, input) => asSystem(poo
 export const publicScore = (pool, tenantRef) => asSystem(pool, async (client) => summary(client, await tenantByRef(client, tenantRef)));
 
 // What anyone holding the link sees: whose store it is, and nothing about the order or the customer.
-const byCode = async (client, code, lock) => (/^[a-z2-9]{24}$/.test(String(code || '')) && (await client.query(`SELECT l.*, l.expires_at <= now() AS ended, t.name AS store, t.type AS about, t.status AS store_status, t.brand_color, t.logo_url FROM support.rating_links l
+const byCode = async (client, code, lock) => (/^[a-z2-9]{24}$/.test(String(code || '')) && (await client.query(`SELECT l.*, l.expires_at <= now() AS ended, t.name AS store, t.type AS about, t.status AS store_status, t.brand_color, t.logo_url, coalesce((SELECT c.language FROM support.conversations c WHERE c.id = l.conversation_id), t.language) AS language FROM support.rating_links l
   JOIN support.tenants t ON t.id = l.tenant_id WHERE l.code = $1${lock ? ' FOR UPDATE OF l' : ''}`, [code])).rows[0]) || fail(404, 'LINK_NOT_FOUND');
 export const readLink = (pool, code) => asSystem(pool, async (client) => {
   const l = await byCode(client, code); const r = (await client.query('SELECT score, reply FROM support.ratings WHERE tenant_id = $1 AND link_id = $2', [l.tenant_id, l.id])).rows[0];
-  return { name: l.store, about: l.about, color: l.brand_color, logo: l.logo_url, state: r ? 'rated' : l.ended || l.store_status !== 'active' ? 'ended' : 'open', score: r?.score || null, reply: r?.reply || null };
+  return { name: l.store, about: l.about, language: l.language, color: l.brand_color, logo: l.logo_url, state: r ? 'rated' : l.ended || l.store_status !== 'active' ? 'ended' : 'open', score: r?.score || null, reply: r?.reply || null };
 });
 export async function rateByLink(pool, config, code, input) {
   const { score, comment } = answerOf(input);
@@ -125,7 +126,7 @@ export async function rateByLink(pool, config, code, input) {
 // Runs as the service.
 async function complain(client, config, tenantId, ratingId) {
   const r = (await client.query('SELECT * FROM support.ratings WHERE tenant_id = $1 AND id = $2', [tenantId, ratingId])).rows[0];
-  await openComplaint(client, config, { tenantId, title: `تقييم ضعيف: ${r.score} من 5`, details: r.comment, priority: r.score === 1 ? 'urgent' : 'high', source: 'rating', ratingId, conversationId: r.conversation_id, contactId: r.contact_id, customerName: r.customer_name, contextRef: r.context_ref });
+  await openComplaint(client, config, { tenantId, title: phrase((await client.query('SELECT language FROM support.tenants WHERE id = $1', [tenantId])).rows[0]?.language, 'weak_rating', { score: r.score }), details: r.comment, priority: r.score === 1 ? 'urgent' : 'high', source: 'rating', ratingId, conversationId: r.conversation_id, contactId: r.contact_id, customerName: r.customer_name, contextRef: r.context_ref });
 }
 
 // --- the page ---

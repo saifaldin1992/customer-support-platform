@@ -2,6 +2,7 @@
 // A notification never carries the text of a message: a phone shows it on a locked screen.
 import { withIdentity, asSystem } from '../db.js';
 import { isPushEndpoint, isDeviceKey, sendPush } from '../push.js';
+import { phrase, languageOr } from '../lang/index.js';
 import { fail } from '../errors.js';
 
 const GRACE_SECONDS = 6; // long enough for an open inbox to mark the message as read, so it does not ring too
@@ -47,29 +48,30 @@ const canSee = (pool, d, job) => withIdentity(pool, { side: d.type === 'platform
   (await c.query('SELECT 1 FROM support.conversations c WHERE c.id = $1 AND ($2::bigint IS NULL OR EXISTS (SELECT 1 FROM support.messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sequence_number = $2::bigint))',
     [job.conversation_id, job.sequence_number])).rows.length > 0);
 
+// Gives the devices, and for each language what to show on them.
 async function prepare(pool, job) {
   if (job.reason === 'hello') {
-    const devices = await asSystem(pool, async (c) => (await c.query('SELECT id, endpoint, p256dh, auth FROM support.push_devices WHERE id = ANY($1::uuid[])', [job.device_ids])).rows);
-    return { devices, payload: { title: 'الإشعارات تعمل هنا', body: 'ستصلك إشارة عند كل رسالة جديدة.', tag: 'hello' } };
+    const devices = await asSystem(pool, async (c) => (await c.query('SELECT id, endpoint, p256dh, auth, user_id FROM support.push_devices WHERE id = ANY($1::uuid[])', [job.device_ids])).rows);
+    return { devices, payload: (l) => ({ title: phrase(l, 'push_hello'), body: phrase(l, 'push_hello_body'), tag: 'hello' }) };
   }
   if (job.ticket_id) return asSystem(pool, async (c) => { // to the person responsible, and to the managers while there is none
-    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, k.number, k.assigned_to, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
+    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, d.user_id, k.number, k.assigned_to, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
       JOIN support.tenants t ON t.id = d.tenant_id JOIN support.tickets k ON k.id = $1 AND k.tenant_id = t.id WHERE t.status = 'active' AND k.status NOT IN ('resolved','closed') AND d.user_id IS DISTINCT FROM $2::uuid
         AND CASE WHEN k.assigned_to IS NULL THEN m.role IN ('owner','admin') ELSE d.user_id = k.assigned_to END AND ($3::uuid[] IS NULL OR d.id = ANY($3::uuid[]))`, [job.ticket_id, job.actor_id, job.device_ids]);
-    const k = rows[0]; return { devices: rows, payload: { title: k && (job.reason === 'ticket_late' ? `الشكوى ${k.number} تجاوزت موعدها` : k.assigned_to ? `أُسندت إليك الشكوى ${k.number}` : `شكوى جديدة رقم ${k.number}`), body: k?.store, tag: job.ticket_id, ticket: job.ticket_id } };
+    const k = rows[0]; return { devices: rows, payload: (l) => ({ title: phrase(l, job.reason === 'ticket_late' ? 'push_ticket_late' : k.assigned_to ? 'push_ticket_yours' : 'push_ticket', k), body: k.store, tag: job.ticket_id, ticket: job.ticket_id }) };
   });
   if (['report', 'announcement'].includes(job.reason)) return asSystem(pool, async (c) => { // to the managers of the platform, or of a store it wrote to
-    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, t.name AS store, a.title FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id JOIN support.tenants t ON t.id = d.tenant_id
+    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, d.user_id, t.name AS store, a.title FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id JOIN support.tenants t ON t.id = d.tenant_id
       LEFT JOIN support.announcements a ON a.id = $2 AND a.withdrawn_at IS NULL WHERE d.tenant_id = $1 AND m.role IN ('owner','admin') AND t.status = 'active' AND ($3::uuid[] IS NULL OR d.id = ANY($3::uuid[]))
         AND CASE WHEN $4 = 'report' THEN EXISTS (SELECT 1 FROM support.message_reports r WHERE r.id = $2 AND r.status = 'open') ELSE a.id IS NOT NULL AND EXISTS (SELECT 1 FROM support.announcement_stores s WHERE s.announcement_id = a.id AND s.tenant_id = d.tenant_id AND s.read_at IS NULL) END`, [job.tenant_id, job.about_id, job.device_ids, job.reason]);
-    return { devices: rows, payload: job.reason === 'report' ? { title: 'بلاغ جديد ينتظر مراجعتك', body: rows[0]?.store, tag: 'report', page: 'reports' } : { title: rows[0]?.title, body: 'إعلان من المنصة', tag: job.about_id, page: 'announcements' } };
+    return { devices: rows, payload: (l) => (job.reason === 'report' ? { title: phrase(l, 'push_report'), body: rows[0].store, tag: 'report', page: 'reports' } : { title: rows[0].title, body: phrase(l, 'push_announcement'), tag: job.about_id, page: 'announcements' }) };
   });
   if (job.reason === 'external') return asSystem(pool, async (c) => {
-    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, k.name, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
+    const { rows } = await c.query(`SELECT d.id, d.endpoint, d.p256dh, d.auth, d.user_id, k.name, t.name AS store FROM support.push_devices d JOIN support.tenant_members m ON m.tenant_id = d.tenant_id AND m.user_id = d.user_id
       JOIN support.tenants t ON t.id = d.tenant_id JOIN support.contacts k ON k.id = $1 AND k.tenant_id = t.id
       WHERE m.role <> 'viewer' AND t.status = 'active' AND t.external_auto_on AND ($2::uuid[] IS NULL OR d.id = ANY($2::uuid[]))
         AND EXISTS (SELECT 1 FROM support.external_messages x JOIN support.contact_accounts a ON a.tenant_id = x.tenant_id AND a.id = x.account_id WHERE x.tenant_id = k.tenant_id AND x.contact_id = k.id AND x.direction = 'in' AND x.created_at > coalesce(a.read_at, '-infinity'))`, [job.contact_id, job.device_ids]);
-    return { devices: rows, payload: { title: `رسالة من ${rows[0]?.name}`, body: `الخارجية · ${rows[0]?.store}`, tag: job.contact_id, contact: job.contact_id } };
+    return { devices: rows, payload: (l) => ({ title: phrase(l, 'push_message', { who: rows[0].name }), body: phrase(l, 'push_external', rows[0]), tag: job.contact_id, contact: job.contact_id }) };
   });
   const found = await asSystem(pool, async (c) => ({
     devices: (await c.query(CANDIDATES, [job.conversation_id, job.actor_id, job.reason, job.device_ids, job.sequence_number || 0])).rows,
@@ -77,11 +79,16 @@ async function prepare(pool, job) {
       LEFT JOIN support.messages m ON m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sequence_number = $2 WHERE c.id = $1`, [job.conversation_id, job.sequence_number])).rows[0] }));
   const devices = [];
   for (const d of found.devices) if (await canSee(pool, d, job)) devices.push(d);
-  const a = found.about; const who = a?.kind === 'customer' ? a.customer_name || 'زبون' : a?.sender_name;
-  const title = { message: `رسالة من ${a?.sender_name || who}`, assigned: `أُسندت إليك محادثة ${who}`, escalated: `${a?.store} صعّد محادثة` }[job.reason];
-  const body = [a?.kind === 'customer' && a.context_ref && `طلب ${a.context_ref}`, a?.kind === 'team' ? a.title : a?.store].filter(Boolean).join(' · ');
-  return { devices, payload: { title, body, tag: job.conversation_id, conversation: job.conversation_id } };
+  const a = found.about;
+  return { devices, payload: (l) => {
+    const who = a.kind === 'customer' ? a.customer_name || phrase(l, 'customer') : a.sender_name;
+    const title = phrase(l, `push_${job.reason}`, { who: job.reason === 'message' ? a.sender_name || who : who, store: a.store });
+    const body = [a.kind === 'customer' && a.context_ref && phrase(l, 'push_order', { order: a.context_ref }), a.kind === 'team' ? a.title : a.store].filter(Boolean).join(' · ');
+    return { title, body, tag: job.conversation_id, conversation: job.conversation_id };
+  } };
 }
+
+const languagesOf = async (pool, devices) => (devices.length ? new Map((await asSystem(pool, (c) => c.query('SELECT u.id, coalesce(u.language, t.language) AS language FROM support.push_devices d JOIN support.users u ON u.id = d.user_id JOIN support.tenants t ON t.id = d.tenant_id WHERE d.id = ANY($1::uuid[])', [devices.map((d) => d.id)]))).rows.map((r) => [r.id, languageOr(r.language)])) : new Map());
 
 export async function sendNotifications(pool, config, fetchFn = fetch) {
   if (!config.push) return 0;
@@ -89,9 +96,9 @@ export async function sendNotifications(pool, config, fetchFn = fetch) {
   const jobs = await asSystem(pool, async (c) => (await c.query(
     'DELETE FROM support.push_jobs WHERE id IN (SELECT id FROM support.push_jobs WHERE due_at <= now() ORDER BY due_at, id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *')).rows);
   for (const job of jobs) {
-    const { devices, payload } = await prepare(pool, job);
+    const { devices, payload } = await prepare(pool, job); const speaks = await languagesOf(pool, devices);
     const topic = (job.conversation_id || job.contact_id || job.ticket_id || job.about_id)?.replaceAll('-', ''); // several waiting for one phone become the newest one
-    const results = await Promise.all(devices.map((d) => sendPush(d, payload, config.push, topic, fetchFn)));
+    const results = await Promise.all(devices.map((d) => sendPush(d, { ...payload(speaks.get(d.user_id)), language: speaks.get(d.user_id) }, config.push, topic, fetchFn)));
     const by = (what) => devices.filter((_, i) => results[i] === what).map((d) => d.id);
     const [gone, later] = [by('gone'), by('later')];
     await asSystem(pool, async (c) => {

@@ -13,4 +13,7 @@ export default {
   forgotten: 'Complaint of a customer who deleted their account',
   mail_subject: 'New message from {from}', mail_customer: 'Hello. {from} sent you a message that you have not opened yet.', mail_staff: 'A message from {from} has been waiting at {store} for half an hour.', mail_open: 'Open it here:',
   mail_why_customer: 'To protect your privacy, the message itself is not in this mail.', mail_why_staff: 'The message itself is not in this mail. You can switch this mail off in the settings of your messages.',
+  weak_rating: 'Weak rating: {score} out of 5', new_customer: 'New customer',
+  push_hello: 'Notifications work here', push_hello_body: 'You will get a signal for every new message.', push_message: 'Message from {who}', push_assigned: 'The chat with {who} is now yours', push_escalated: '{store} escalated a chat',
+  push_ticket: 'New complaint, number {number}', push_ticket_yours: 'Complaint {number} is now yours', push_ticket_late: 'Complaint {number} is past its date', push_report: 'A new report is waiting for your review', push_announcement: 'Announcement from the platform', push_order: 'Order {order}', push_external: 'External · {store}',
 };

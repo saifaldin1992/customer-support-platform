@@ -30,7 +30,7 @@ const PAGES = { '/': ['index.html', 'text/html'], '/admin': ['admin.html', 'text
   '/external': ['external.html', 'text/html'], '/external.js': ['external.js', 'text/javascript'],
   '/ratings': ['service.html', 'text/html'], '/complaints': ['service.html', 'text/html'], '/numbers': ['service.html', 'text/html'], '/reports': ['service.html', 'text/html'], '/announcements': ['service.html', 'text/html'], '/service.js': ['service.js', 'text/javascript'],
   '/rate': ['rate.html', 'text/html'], '/rate.js': ['rate.js', 'text/javascript'],
-  '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/ui.js': ['ui.js', 'text/javascript'],
+  '/sw.js': ['sw.js', 'text/javascript'], '/picture.js': ['picture.js', 'text/javascript'], '/ui.js': ['ui.js', 'text/javascript'], '/lang.js': ['lang.js', 'text/javascript'], '/lang/en.js': ['lang/en.js', 'text/javascript'], '/lang/ckb.js': ['lang/ckb.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'], '/admin.js': ['admin.js', 'text/javascript'], '/widget.js': ['widget.js', 'text/javascript'], '/widget-demo.js': ['widget-demo.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
 const THEME_FILE = /^\/theme\/([a-z0-9][a-z0-9-]*\.(css|svg|woff2|png|json))$/i;
 const THEME_TYPES = { css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2', png: 'image/png', json: 'application/manifest+json' };
